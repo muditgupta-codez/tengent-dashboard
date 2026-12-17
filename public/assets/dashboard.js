@@ -660,22 +660,6 @@
     });
   }
 
-  $("remove-wallet-btn").addEventListener("click", async () => {
-    if (state.busy) return;
-    if (!confirm("Remove the linked wallet from this account?\n\nThe stored signing key (if any) will be permanently deleted from the database.")) return;
-    try {
-      await api("/api/wallet", { method: "DELETE" });
-      state.wallet = null;
-      state.data = null;
-      hideAlert();
-      toast("Wallet removed", "success");
-      await load();
-    } catch (err) {
-      showAlert(err.message);
-      toast(err.message, "error");
-    }
-  });
-
   $("logout-btn").addEventListener("click", async () => {
     try {
       await fetch("/api/auth/logout", { method: "POST" });

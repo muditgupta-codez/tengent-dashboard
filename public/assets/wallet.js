@@ -212,18 +212,6 @@
     }
   }
 
-  $("remove-existing").addEventListener("click", async () => {
-    if (!confirm("Remove the linked wallet from this account?\n\nThe stored signing key (if any) will be permanently deleted from the database.")) return;
-    try {
-      await api("/api/wallet", { method: "DELETE" });
-      location.reload();
-    } catch (err) {
-      const alertEl = $("wallet-alert");
-      alertEl.textContent = err.message;
-      alertEl.classList.remove("hidden");
-    }
-  });
-
   $("seed-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const errEl = $("seed-error");

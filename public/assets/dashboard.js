@@ -142,8 +142,7 @@
     return body;
   }
 
-  function resetText() {
-    const now = new Date();
+  function resetText(now = new Date()) {
     const t = now.getTime();
     const day = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
     const boundaries = [day + 4 * 3600000, day + 16 * 3600000, day + 28 * 3600000];
@@ -151,7 +150,16 @@
     const diff = next - t;
     const h = Math.floor(diff / 3600000);
     const m = Math.floor((diff % 3600000) / 60000);
-    return `04:00 / 16:00 UTC · next in ${h}h ${m}m`;
+    const s = Math.floor((diff % 60000) / 1000);
+    return `04:00 / 16:00 UTC · next in ${h}h ${m}m ${s}s`;
+  }
+
+  function tickCountdown() {
+    const text = resetText();
+    for (const id of ["kv-reset", "lgns-quota-reset"]) {
+      const el = $(id);
+      if (el) el.textContent = text;
+    }
   }
 
   function setHint(id, message) {
@@ -680,6 +688,8 @@
   $("refresh-btn").addEventListener("click", () => load({ manual: true }));
 
   load();
+  tickCountdown();
+  setInterval(tickCountdown, 1000);
   setInterval(() => {
     if (!document.hidden && !state.busy && !state.watchBusy) load();
   }, 20000);

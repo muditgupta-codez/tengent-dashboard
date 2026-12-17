@@ -1,0 +1,18 @@
+{
+  "name": "helix-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Multi-user dashboard for the AWAKE HELIX automation — one wallet per account.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ethers": "^6.13.4",
+    "express": "^4.21.2",
+    "pg": "^8.23.1"
+  }
+}

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wallet · Helix</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <div class="page-narrow">
+    <div class="narrow-top">
+      <a class="brand" href="/" aria-label="Helix home">
+        <span class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M7 3c0 4 10 6 10 10s-10 6-10 8"/>
+            <path d="M17 3c0 4-10 6-10 10s10 6 10 8" opacity=".8"/>
+          </svg>
+        </span>
+        <span class="brand-text">Helix <small>automation</small></span>
+      </a>
+      <a class="btn btn-ghost btn-sm" href="/">Back to dashboard</a>
+    </div>
+
+    <div id="wallet-alert" class="alert error hidden" role="alert"></div>
+
+    <section class="card" id="existing-wallet" style="display:none">
+      <div class="card-head">
+        <div>
+          <div class="card-title">A wallet is already linked</div>
+          <div class="card-sub">Each account can hold one wallet. Remove the current one before linking another.</div>
+        </div>
+        <span class="pill" id="existing-kind">—</span>
+      </div>
+      <div class="wallet-address" id="existing-address">—</div>
+      <div class="card-actions">
+        <a class="btn btn-ghost btn-sm" href="/">Back to dashboard</a>
+        <button class="btn btn-danger btn-sm" id="remove-existing" type="button">Remove wallet</button>
+      </div>
+    </section>
+
+    <section class="card" id="import-card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Link a wallet</div>
+          <div class="card-sub">One wallet per account. Track balances and run automation for this wallet from your dashboard.</div>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button class="tab active" id="tab-key" type="button" role="tab" aria-selected="true">Private key</button>
+        <button class="tab" id="tab-watch" type="button" role="tab" aria-selected="false">Watch-only address</button>
+      </div>
+
+      <div id="panel-key">
+        <div class="callout danger">
+          A private key lets this account sign and send transactions automatically on your behalf. Prefer a dedicated wallet that holds only the funds you are automating — never your main wallet. The key is encrypted at rest (AES-256-GCM) and never returned by the API, but the server can still use it while it is stored.
+        </div>
+        <form class="wallet-panel-form" id="key-form" novalidate>
+          <div class="field">
+            <label for="private-key">Private key</label>
+            <input class="input mono" id="private-key" name="privateKey" type="password" autocomplete="off" spellcheck="false" placeholder="0x + 64 hex characters" required>
+          </div>
+          <div class="form-error hidden" id="key-error" role="alert"></div>
+          <button class="btn" type="submit" id="key-submit">Link private key</button>
+        </form>
+      </div>
+
+      <div id="panel-watch" class="hidden">
+        <div class="callout">
+          Watch-only links just an address. You can see balances, Power, quota and burn readiness, but you cannot send transactions from it here.
+        </div>
+        <form class="wallet-panel-form" id="watch-form" novalidate>
+          <div class="field">
+            <label for="watch-address">Wallet address</label>
+            <input class="input mono" id="watch-address" name="address" type="text" autocomplete="off" spellcheck="false" placeholder="0x…" required>
+          </div>
+          <div class="form-error hidden" id="watch-error" role="alert"></div>
+          <button class="btn btn-ghost" type="submit" id="watch-submit">Link watch-only address</button>
+        </form>
+      </div>
+    </section>
+  </div>
+  <script src="/assets/wallet.js" defer></script>
+</body>
+</html>

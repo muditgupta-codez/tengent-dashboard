@@ -1,0 +1,375 @@
+import express from "express";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { Wallet, getAddress, isAddress } from "ethers";
+import {
+  createPool,
+  migrate,
+  findUserByEmail,
+  createUser,
+  createSession,
+  findSessionUser,
+  deleteSession,
+  pruneSessions,
+  getWalletForUser,
+  createWallet,
+  deleteWalletForUser,
+} from "./src/db.js";
+import {
+  hashPassword,
+  verifyPassword,
+  newSessionToken,
+  hashToken,
+  getMasterKey,
+  encryptSecret,
+} from "./src/crypto.js";
+import { readDashboard, resetProvider } from "./src/chain.js";
+import { participate, burn, ActionError } from "./src/actions.js";
+
+const __dirname = fileURLToPath(new URL(".", import.meta.url));
+const PUBLIC_DIR = join(__dirname, "public");
+const DATA_DIR = process.env.DATA_DIR || join(__dirname, "data");
+const PORT = Number(process.env.PORT || 3000);
+const SESSION_COOKIE = "helix_session";
+const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const pool = createPool();
+await migrate(pool);
+await pruneSessions(pool).catch(() => {});
+getMasterKey(DATA_DIR); // fail fast if WALLET_MASTER_KEY is misconfigured
+
+const app = express();
+app.set("trust proxy", 1);
+app.disable("x-powered-by");
+app.use(express.json({ limit: "16kb" }));
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+function parseCookies(req) {
+  const out = {};
+  const raw = req.headers.cookie;
+  if (!raw) return out;
+  for (const part of raw.split(";")) {
+    const i = part.indexOf("=");
+    if (i < 0) continue;
+    try {
+      out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    } catch {
+      /* ignore malformed cookie */
+    }
+  }
+  return out;
+}
+
+function sessionToken(req) {
+  return parseCookies(req)[SESSION_COOKIE] || null;
+}
+
+function setSessionCookie(req, res, token) {
+  res.cookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: req.secure,
+    path: "/",
+    maxAge: SESSION_MS,
+  });
+}
+
+async function currentUser(req) {
+  const token = sessionToken(req);
+  if (!token) return null;
+  return findSessionUser(pool, hashToken(token));
+}
+
+function publicWallet(row) {
+  if (!row) return null;
+  return {
+    address: getAddress(row.address),
+    kind: row.kind,
+    canSign: row.kind === "key",
+    createdAt: row.created_at,
+  };
+}
+
+// Light in-memory brake on credential guessing and signups.
+const authAttempts = new Map();
+function limitAuth(req, max = 30) {
+  const key = req.ip || "unknown";
+  const now = Date.now();
+  const recent = (authAttempts.get(key) || []).filter((t) => now - t < 15 * 60 * 1000);
+  if (recent.length >= max) throw new HttpError(429, "Too many attempts. Try again in a few minutes.");
+  recent.push(now);
+  authAttempts.set(key, recent);
+}
+
+function authEmail(value) {
+  const email = String(value || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    throw new HttpError(400, "Enter a valid email address.");
+  }
+  return email;
+}
+
+function authPassword(value) {
+  const password = String(value || "");
+  if (password.length < 8) throw new HttpError(400, "Password must be at least 8 characters.");
+  if (password.length > 200) throw new HttpError(400, "Password is too long.");
+  return password;
+}
+
+// ─── Auth API ─────────────────────────────────────────────────────────────────
+
+app.post(
+  "/api/auth/signup",
+  wrap(async (req, res) => {
+    limitAuth(req);
+    const email = authEmail(req.body?.email);
+    const password = authPassword(req.body?.password);
+
+    const existing = await findUserByEmail(pool, email);
+    if (existing) throw new HttpError(409, "An account with that email already exists.");
+
+    const { salt, hash } = hashPassword(password);
+    let user;
+    try {
+      user = await createUser(pool, email, hash, salt);
+    } catch (err) {
+      if (err.code === "23505") throw new HttpError(409, "An account with that email already exists.");
+      throw err;
+    }
+
+    const token = newSessionToken();
+    await createSession(pool, hashToken(token), user.id, new Date(Date.now() + SESSION_MS));
+    setSessionCookie(req, res, token);
+    res.status(201).json({ user: { email: user.email } });
+  })
+);
+
+app.post(
+  "/api/auth/login",
+  wrap(async (req, res) => {
+    limitAuth(req);
+    const email = authEmail(req.body?.email);
+    const password = String(req.body?.password || "");
+
+    const user = await findUserByEmail(pool, email);
+    if (!user || !password || !verifyPassword(password, user.password_salt, user.password_hash)) {
+      throw new HttpError(401, "Invalid email or password.");
+    }
+
+    const token = newSessionToken();
+    await createSession(pool, hashToken(token), user.id, new Date(Date.now() + SESSION_MS));
+    setSessionCookie(req, res, token);
+    res.json({ user: { email: user.email } });
+  })
+);
+
+app.post(
+  "/api/auth/logout",
+  wrap(async (req, res) => {
+    const token = sessionToken(req);
+    if (token) await deleteSession(pool, hashToken(token)).catch(() => {});
+    res.clearCookie(SESSION_COOKIE, { path: "/" });
+    res.json({ ok: true });
+  })
+);
+
+// ─── Session / wallet API ─────────────────────────────────────────────────────
+
+app.get(
+  "/api/me",
+  wrap(async (req, res) => {
+    const user = await currentUser(req);
+    if (!user) throw new HttpError(401, "Not signed in.");
+    const wallet = await getWalletForUser(pool, user.id);
+    res.json({ user: { email: user.email }, wallet: publicWallet(wallet) });
+  })
+);
+
+app.post(
+  "/api/wallet",
+  wrap(async (req, res) => {
+    const user = await currentUser(req);
+    if (!user) throw new HttpError(401, "Not signed in.");
+
+    const existing = await getWalletForUser(pool, user.id);
+    if (existing) {
+      throw new HttpError(409, "Only one wallet per account is allowed. Remove the current wallet first.");
+    }
+
+    const kind = String(req.body?.kind || "").trim();
+    let address, ciphertext = null, iv = null, tag = null;
+
+    if (kind === "key") {
+      let pk = String(req.body?.privateKey || "").trim();
+      if (!pk.startsWith("0x")) pk = `0x${pk}`;
+      if (!/^0x[0-9a-fA-F]{64}$/.test(pk)) {
+        throw new HttpError(400, "Enter a private key as 64 hex characters (with or without 0x).");
+      }
+      let w;
+      try {
+        w = new Wallet(pk);
+      } catch {
+        throw new HttpError(400, "That is not a valid private key.");
+      }
+      address = w.address.toLowerCase();
+      const enc = encryptSecret(pk, getMasterKey(DATA_DIR));
+      ciphertext = enc.ciphertext;
+      iv = enc.iv;
+      tag = enc.tag;
+    } else if (kind === "watch") {
+      const raw = String(req.body?.address || "").trim();
+      if (!isAddress(raw)) throw new HttpError(400, "Enter a valid EVM wallet address.");
+      try {
+        address = getAddress(raw).toLowerCase();
+      } catch {
+        throw new HttpError(400, "Enter a valid EVM wallet address.");
+      }
+    } else {
+      throw new HttpError(400, "Choose 'key' to import a private key or 'watch' for a watch-only address.");
+    }
+
+    let row;
+    try {
+      row = await createWallet(pool, { userId: user.id, address, kind, ciphertext, iv, tag });
+    } catch (err) {
+      if (err.code === "23505") {
+        const constraint = String(err.constraint || "");
+        if (constraint.includes("address")) throw new HttpError(409, "That wallet is already linked to another account.");
+        throw new HttpError(409, "Only one wallet per account is allowed. Remove the current wallet first.");
+      }
+      throw err;
+    }
+
+    res.status(201).json({ wallet: publicWallet(row) });
+  })
+);
+
+app.delete(
+  "/api/wallet",
+  wrap(async (req, res) => {
+    const user = await currentUser(req);
+    if (!user) throw new HttpError(401, "Not signed in.");
+    const removed = await deleteWalletForUser(pool, user.id);
+    res.json({ ok: true, removed });
+  })
+);
+
+// ─── Dashboard API ────────────────────────────────────────────────────────────
+
+app.get(
+  "/api/dashboard",
+  wrap(async (req, res) => {
+    const user = await currentUser(req);
+    if (!user) throw new HttpError(401, "Not signed in.");
+    const wallet = await getWalletForUser(pool, user.id);
+    if (!wallet) {
+      return res.json({ user: { email: user.email }, wallet: null, data: null });
+    }
+
+    let data;
+    try {
+      data = await readDashboard(wallet.address);
+    } catch (err) {
+      resetProvider();
+      throw new HttpError(502, "Chain read failed: " + (err.shortMessage || err.message || String(err)).split("\n")[0]);
+    }
+    res.set("Cache-Control", "no-store");
+    res.json({ user: { email: user.email }, wallet: publicWallet(wallet), data });
+  })
+);
+
+// ─── Action API (signs with the linked wallet's imported key) ─────────────────
+
+async function walletFor(userId) {
+  const wallet = await getWalletForUser(pool, userId);
+  if (!wallet) throw new HttpError(409, "Link a wallet before running an action.");
+  return wallet;
+}
+
+app.post(
+  "/api/actions/participate",
+  wrap(async (req, res) => {
+    const user = await currentUser(req);
+    if (!user) throw new HttpError(401, "Not signed in.");
+    const wallet = await walletFor(user.id);
+    const result = await participate(req.body?.amount, wallet);
+    res.json({ ok: true, ...result });
+  })
+);
+
+app.post(
+  "/api/actions/burn",
+  wrap(async (req, res) => {
+    const user = await currentUser(req);
+    if (!user) throw new HttpError(401, "Not signed in.");
+    const wallet = await walletFor(user.id);
+    const result = await burn(String(req.body?.kind || ""), req.body?.amount, wallet);
+    res.json({ ok: true, ...result });
+  })
+);
+
+// ─── Pages and static assets ──────────────────────────────────────────────────
+
+app.get("/healthz", wrap(async (req, res) => {
+  await pool.query("SELECT 1");
+  res.json({ ok: true });
+}));
+
+app.use("/assets", express.static(join(PUBLIC_DIR, "assets"), { maxAge: "1h" }));
+
+app.get("/", wrap(async (req, res) => {
+  const user = await currentUser(req);
+  if (!user) return res.redirect("/login");
+  res.sendFile(join(PUBLIC_DIR, "index.html"));
+}));
+
+app.get("/login", wrap(async (req, res) => {
+  const user = await currentUser(req);
+  if (user) return res.redirect("/");
+  res.sendFile(join(PUBLIC_DIR, "login.html"));
+}));
+
+app.get("/signup", wrap(async (req, res) => {
+  const user = await currentUser(req);
+  if (user) return res.redirect("/");
+  res.sendFile(join(PUBLIC_DIR, "signup.html"));
+}));
+
+app.get("/wallet", wrap(async (req, res) => {
+  const user = await currentUser(req);
+  if (!user) return res.redirect("/login");
+  res.sendFile(join(PUBLIC_DIR, "wallet.html"));
+}));
+
+app.use("/api", (req, res) => res.status(404).json({ error: "Not found." }));
+
+// ─── Error handler ────────────────────────────────────────────────────────────
+
+app.use((err, req, res, next) => {
+  const status = Number.isInteger(err?.status) ? err.status : 500;
+  let message = err?.message || "Server error";
+  if (!(err instanceof HttpError) && !(err instanceof ActionError)) {
+    message = (err?.shortMessage || err?.reason || err?.message || "Server error").split("\n")[0].slice(0, 200);
+    console.error(`[error] ${status} ${req.method} ${req.path}: ${message}`);
+  }
+  if (res.headersSent) return next(err);
+  if (req.path.startsWith("/api/")) {
+    res.status(status).json({ error: message });
+  } else {
+    res.status(status).type("text/plain").send(message);
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`Helix dashboard listening on :${PORT}`);
+});

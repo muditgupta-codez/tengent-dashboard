@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Overview · Helix</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="Helix home">
+        <span class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M7 3c0 4 10 6 10 10s-10 6-10 8"/>
+            <path d="M17 3c0 4-10 6-10 10s10 6 10 8" opacity=".8"/>
+          </svg>
+        </span>
+        <span class="brand-text">Helix <small>automation</small></span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a class="nav-item active" href="/">Overview</a>
+        <a class="nav-item" href="/wallet">Wallet</a>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="user-chip">
+          <span class="avatar" id="user-avatar">H</span>
+          <div class="user-meta">
+            <div class="user-email" id="user-email">…</div>
+            <div class="small muted">Signed in</div>
+          </div>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="logout-btn" type="button">Sign out</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 class="page-title">Overview</h1>
+          <p class="page-sub">Live on-chain state for your linked wallet on Anubis Chain.</p>
+        </div>
+        <div class="top-actions">
+          <span class="addr-chip hidden" id="wallet-chip">
+            <span class="dot" id="wallet-chip-dot"></span>
+            <span id="wallet-chip-addr">—</span>
+          </span>
+          <button class="btn btn-ghost btn-sm" id="refresh-btn" type="button">Refresh</button>
+        </div>
+      </header>
+
+      <div id="alert" class="alert hidden" role="alert"></div>
+
+      <section id="empty-state" class="card empty hidden">
+        <div class="empty-icon" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="6" width="18" height="13" rx="3"/>
+            <path d="M3 10h18"/>
+            <path d="M16 15h2"/>
+          </svg>
+        </div>
+        <h2>No wallet linked</h2>
+        <p>Link a wallet to track your DAI balance, Power, daily quota and burn readiness. Each account can hold exactly one wallet.</p>
+        <a class="btn" href="/wallet">Import a wallet</a>
+      </section>
+
+      <div id="dashboard-content" class="hidden">
+        <section class="stats-grid">
+          <div class="card stat">
+            <div class="label">DAI balance</div>
+            <div class="value"><span id="stat-dai">—</span><span class="unit">DAI</span></div>
+            <div class="foot">Covers deposits and gas (DAI is the native token)</div>
+          </div>
+          <div class="card stat">
+            <div class="label">Active Power</div>
+            <div class="value"><span id="stat-active">—</span></div>
+            <div class="foot">Credited toward your Power</div>
+          </div>
+          <div class="card stat">
+            <div class="label">Pending Power</div>
+            <div class="value"><span id="stat-pending">—</span></div>
+            <div class="foot">Activates on the next Power day</div>
+          </div>
+          <div class="card stat">
+            <div class="label">Queued Power (yours)</div>
+            <div class="value"><span id="stat-queued">—</span></div>
+            <div class="foot">Awaiting intake</div>
+          </div>
+        </section>
+
+        <section class="card quota-card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Daily DAI quota</div>
+              <div class="card-sub">Shared network-wide deposit cap, read from the lens contract</div>
+            </div>
+            <span class="pill" id="quota-badge">—</span>
+          </div>
+          <div class="quota-track"><div class="quota-fill" id="quota-fill"></div></div>
+          <div class="quota-figures">
+            <span><strong id="quota-left">—</strong> left today</span>
+            <span>of <strong id="quota-cap">—</strong> DAI</span>
+          </div>
+          <div class="kv">
+            <div class="kv-item">
+              <div class="kv-label">Queued ahead (network)</div>
+              <div class="kv-value" id="kv-queued-ahead">—</div>
+            </div>
+            <div class="kv-item">
+              <div class="kv-label">Power rate</div>
+              <div class="kv-value" id="kv-rate">—</div>
+            </div>
+            <div class="kv-item">
+              <div class="kv-label">Deposits</div>
+              <div class="kv-value" id="kv-deposits">—</div>
+            </div>
+            <div class="kv-item">
+              <div class="kv-label">Next settlement</div>
+              <div class="kv-value" id="kv-reset">—</div>
+            </div>
+            <div class="kv-item">
+              <div class="kv-label">Block</div>
+              <div class="kv-value" id="kv-block">—</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card" style="margin-bottom:14px">
+          <div class="card-head">
+            <div>
+              <div class="card-title">DAI participation</div>
+              <div class="card-sub">1 DAI is credited as 2.5x Power. Uses today's shared deposit quota.</div>
+            </div>
+          </div>
+          <form class="inline-form" id="participate-form" style="margin-top:0">
+            <input class="input" id="participate-amount" inputmode="decimal" placeholder="Amount in DAI, e.g. 0.1" autocomplete="off" aria-label="DAI amount">
+            <button class="btn" type="submit" id="participate-btn">Participate</button>
+          </form>
+          <div class="hint hidden" id="participate-hint"></div>
+        </section>
+
+        <section class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">LGNS burn</div>
+                <div class="card-sub">Burn LGNS for Power — 2 Power per LGNS. Requires a minimum LGNS stake.</div>
+              </div>
+              <span class="pill" id="lgns-gate-pill">—</span>
+            </div>
+            <div class="burn-balance"><span id="burn-lgns-balance">—</span><span class="unit">LGNS</span></div>
+            <div class="rows">
+              <div class="row"><span class="k">Power rate</span><span class="v" id="burn-lgns-rate">—</span></div>
+              <div class="row"><span class="k">Minimum burn</span><span class="v" id="burn-lgns-min">—</span></div>
+              <div class="row"><span class="k">Budget left today</span><span class="v" id="burn-lgns-budget">—</span></div>
+              <div class="row"><span class="k">Stake required</span><span class="v" id="burn-lgns-stake">—</span></div>
+            </div>
+            <form class="inline-form" id="lgns-form">
+              <input class="input" id="lgns-amount" inputmode="decimal" placeholder="LGNS amount, e.g. 500" autocomplete="off" aria-label="LGNS amount">
+              <button class="btn" type="submit" id="lgns-btn">Burn LGNS</button>
+            </form>
+            <div class="hint hidden" id="lgns-hint"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">AiLGNS burn</div>
+                <div class="card-sub">Burn AiLGNS for Power with minPower + deadline slippage protection.</div>
+              </div>
+              <span class="pill" id="ailgns-rate-pill">—</span>
+            </div>
+            <div class="burn-balance"><span id="burn-ailgns-balance">—</span><span class="unit">AiLGNS</span></div>
+            <div class="rows">
+              <div class="row"><span class="k">Power rate</span><span class="v" id="burn-ailgns-rate">—</span></div>
+              <div class="row"><span class="k">Minimum burn</span><span class="v" id="burn-ailgns-min">—</span></div>
+              <div class="row"><span class="k">Budget left today</span><span class="v" id="burn-ailgns-budget">—</span></div>
+              <div class="row"><span class="k">Burn queue</span><span class="v" id="burn-queue">—</span></div>
+            </div>
+            <form class="inline-form" id="ailgns-form">
+              <input class="input" id="ailgns-amount" inputmode="decimal" placeholder="AiLGNS amount, e.g. 50" autocomplete="off" aria-label="AiLGNS amount">
+              <button class="btn" type="submit" id="ailgns-btn">Burn AiLGNS</button>
+            </form>
+            <div class="hint hidden" id="ailgns-hint"></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Linked wallet</div>
+              <div class="card-sub">One wallet per account</div>
+            </div>
+            <span class="pill" id="wallet-kind">—</span>
+          </div>
+          <div class="wallet-address" id="wallet-address">—</div>
+          <div class="card-actions">
+            <a class="btn btn-ghost btn-sm" href="/wallet">Wallet settings</a>
+            <button class="btn btn-danger btn-sm" id="remove-wallet-btn" type="button">Remove wallet</button>
+            <span class="muted small" id="wallet-created"></span>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script src="/assets/dashboard.js" defer></script>
+</body>
+</html>

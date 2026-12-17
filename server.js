@@ -468,5 +468,5 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`tengent dashboard listening on :${PORT}`);
+  console.log(`Tengent dashboard listening on :${PORT}`);
 });

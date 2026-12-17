@@ -332,6 +332,10 @@
     $("stat-pending").textContent = amount(w.pendingPower, 18, 4);
     $("stat-queued").textContent = amount(w.queuedPowerOf, 18, 4);
 
+    // Wallet balances beside the action controls
+    $("participate-balance").textContent = amount(w.daiBalance, 18, 4);
+    $("watch-dai-balance").textContent = amount(w.daiBalance, 18, 4);
+
     // Quota
     const left = n.quotaLeft != null ? BigInt(n.quotaLeft) : null;
     const cap = n.quotaCap != null ? BigInt(n.quotaCap) : null;
@@ -372,6 +376,7 @@
 
     // LGNS
     $("burn-lgns-balance").textContent = amount(b.lgnsBalance, b.lgnsDecimals, 4);
+    $("watch-lgns-balance").textContent = amount(b.lgnsBalance, b.lgnsDecimals, 4);
     $("burn-lgns-rate").textContent = b.lgnsRate != null ? `${amount(b.lgnsRate, 18, 4)} Power / LGNS` : "—";
     $("burn-lgns-min").textContent =
       b.minLgns != null ? `${amount(b.minLgns, b.lgnsDecimals, 2)} LGNS` : "—";

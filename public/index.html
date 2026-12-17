@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Overview · Tengent</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261217-watcher">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261217-balances">
 </head>
 <body>
   <div class="app">
@@ -133,7 +133,9 @@
               <div class="card-sub">1 DAI is credited as 2.5x Power. Uses today's shared deposit quota.</div>
             </div>
           </div>
-          <form class="inline-form" id="participate-form" style="margin-top:0">
+          <div class="balance-label">Wallet balance</div>
+          <div class="burn-balance"><span id="participate-balance">—</span><span class="unit">DAI</span></div>
+          <form class="inline-form" id="participate-form">
             <input class="input" id="participate-amount" inputmode="decimal" placeholder="Amount in DAI, e.g. 0.1" autocomplete="off" aria-label="DAI amount">
             <button class="btn" type="submit" id="participate-btn">Participate</button>
           </form>
@@ -165,6 +167,7 @@
               </div>
               <button class="btn" type="button" id="watch-save-btn">Save</button>
             </div>
+            <div class="watch-balance">Wallet balance: <strong id="watch-dai-balance">—</strong> DAI</div>
             <div class="hint hidden" id="watch-hint"></div>
             <div class="watch-runs" id="watch-runs"></div>
           </div>
@@ -181,6 +184,7 @@
               </div>
               <button class="btn" type="button" id="lgns-watch-save-btn">Save</button>
             </div>
+            <div class="watch-balance">Wallet balance: <strong id="watch-lgns-balance">—</strong> LGNS</div>
             <div class="hint hidden" id="lgns-watch-hint"></div>
             <div class="watch-runs" id="lgns-watch-runs"></div>
           </div>
@@ -195,6 +199,7 @@
               </div>
               <span class="pill" id="lgns-gate-pill">—</span>
             </div>
+            <div class="balance-label">Wallet balance</div>
             <div class="burn-balance"><span id="burn-lgns-balance">—</span><span class="unit">LGNS</span></div>
             <div class="rows">
               <div class="row"><span class="k">Power rate</span><span class="v" id="burn-lgns-rate">—</span></div>
@@ -217,6 +222,7 @@
               </div>
               <span class="pill" id="ailgns-rate-pill">—</span>
             </div>
+            <div class="balance-label">Wallet balance</div>
             <div class="burn-balance"><span id="burn-ailgns-balance">—</span><span class="unit">AiLGNS</span></div>
             <div class="rows">
               <div class="row"><span class="k">Power rate</span><span class="v" id="burn-ailgns-rate">—</span></div>
@@ -252,6 +258,6 @@
   </div>
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
-  <script src="/assets/dashboard.js?v=20261217-supply" defer></script>
+  <script src="/assets/dashboard.js?v=20261217-balances" defer></script>
 </body>
 </html>

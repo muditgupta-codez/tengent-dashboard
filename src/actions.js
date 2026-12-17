@@ -210,7 +210,7 @@ export async function burn(kind, amountInput, row) {
     try {
       tx = await ledger.burnForPower(amount, overrides);
     } catch (err) {
-      throw new ActionError(`LGNS burn failed: ${errText(err)}`, 502);
+      throw new ActionError(`LGNS burn failed: ${errText(err)}`, 502, "send");
     }
   } else {
     const slippageBps = BigInt(Number(process.env.BURN_SLIPPAGE_BPS || 500));
@@ -219,7 +219,7 @@ export async function burn(kind, amountInput, row) {
     try {
       tx = await ledger.burnAilgnsForPower(amount, minPower, deadline, overrides);
     } catch (err) {
-      throw new ActionError(`AiLGNS burn failed: ${errText(err)}`, 502);
+      throw new ActionError(`AiLGNS burn failed: ${errText(err)}`, 502, "send");
     }
   }
   const receipt = await waitReceipt(provider, tx.hash, `${symbol} burn`);

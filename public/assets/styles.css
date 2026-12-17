@@ -948,6 +948,11 @@ input {
 
 /* ── Background watcher ────────────────────────────────────────── */
 
+.watch-tabs {
+  margin-top: 12px;
+  margin-bottom: 14px;
+}
+
 .watch-controls {
   display: flex;
   align-items: center;

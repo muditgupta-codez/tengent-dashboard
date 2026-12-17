@@ -45,20 +45,29 @@ export async function migrate(pool) {
       created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
     );
 
-    -- Per-account background watcher. last_fired_cycle is the settlement cycle
-    -- (UTC date shifted by the 16:00 boundary) already claimed, so a wallet can
-    -- fire at most once per settlement day.
+    -- Per-account background watchers. The *_last_fired_cycle columns are the
+    -- settlement cycle (UTC date shifted by the 16:00 boundary) already claimed,
+    -- so a wallet can fire each watcher at most once per settlement day.
     CREATE TABLE IF NOT EXISTS watch_settings (
-      user_id          BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-      enabled          BOOLEAN NOT NULL DEFAULT false,
-      amount_wei       TEXT NOT NULL DEFAULT '0',
-      last_fired_cycle TEXT,
-      updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+      user_id               BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      enabled               BOOLEAN NOT NULL DEFAULT false,
+      amount_wei            TEXT NOT NULL DEFAULT '0',
+      last_fired_cycle      TEXT,
+      lgns_enabled          BOOLEAN NOT NULL DEFAULT false,
+      lgns_amount           TEXT NOT NULL DEFAULT '0',
+      lgns_last_fired_cycle TEXT,
+      updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+
+    ALTER TABLE watch_settings
+      ADD COLUMN IF NOT EXISTS lgns_enabled BOOLEAN NOT NULL DEFAULT false,
+      ADD COLUMN IF NOT EXISTS lgns_amount TEXT NOT NULL DEFAULT '0',
+      ADD COLUMN IF NOT EXISTS lgns_last_fired_cycle TEXT;
 
     CREATE TABLE IF NOT EXISTS watch_runs (
       id           BIGSERIAL PRIMARY KEY,
       user_id      BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind         TEXT NOT NULL DEFAULT 'dai' CHECK (kind IN ('dai', 'lgns')),
       cycle_key    TEXT NOT NULL,
       amount_wei   TEXT NOT NULL,
       status       TEXT NOT NULL CHECK (status IN ('success', 'failed')),
@@ -67,6 +76,9 @@ export async function migrate(pool) {
       error        TEXT,
       created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+
+    ALTER TABLE watch_runs
+      ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'dai';
 
     CREATE INDEX IF NOT EXISTS watch_runs_user_idx ON watch_runs (user_id, created_at DESC);
   `);
@@ -142,23 +154,29 @@ export async function deleteWalletForUser(pool, userId) {
 
 // ─── Background watcher ───────────────────────────────────────────────────────
 
+const WATCH_COLS =
+  "user_id, enabled, amount_wei, last_fired_cycle, lgns_enabled, lgns_amount, lgns_last_fired_cycle, updated_at";
+
 export async function getWatchSettings(pool, userId) {
   const { rows } = await pool.query(
-    "SELECT user_id, enabled, amount_wei, last_fired_cycle, updated_at FROM watch_settings WHERE user_id = $1",
+    `SELECT ${WATCH_COLS} FROM watch_settings WHERE user_id = $1`,
     [userId]
   );
   return rows[0] || null;
 }
 
-export async function upsertWatchSettings(pool, userId, { enabled, amountWei }) {
+export async function upsertWatchSettings(pool, userId, { kind = "dai", enabled, amountWei }) {
+  const isLgns = kind === "lgns";
+  const enabledCol = isLgns ? "lgns_enabled" : "enabled";
+  const amountCol = isLgns ? "lgns_amount" : "amount_wei";
   const { rows } = await pool.query(
-    `INSERT INTO watch_settings (user_id, enabled, amount_wei, updated_at)
+    `INSERT INTO watch_settings (user_id, ${enabledCol}, ${amountCol}, updated_at)
      VALUES ($1, $2, $3, now())
      ON CONFLICT (user_id) DO UPDATE
-       SET enabled = EXCLUDED.enabled,
-           amount_wei = EXCLUDED.amount_wei,
+       SET ${enabledCol} = EXCLUDED.${enabledCol},
+           ${amountCol} = EXCLUDED.${amountCol},
            updated_at = now()
-     RETURNING user_id, enabled, amount_wei, last_fired_cycle, updated_at`,
+     RETURNING ${WATCH_COLS}`,
     [userId, enabled, amountWei]
   );
   return rows[0];
@@ -168,20 +186,22 @@ export async function deleteWatchSettingsForUser(pool, userId) {
   await pool.query("DELETE FROM watch_settings WHERE user_id = $1", [userId]);
 }
 
-/** Watchers that are enabled and have a signing wallet. */
+/** Accounts with at least one watcher enabled and a signing wallet. */
 export async function listEnabledWatchers(pool) {
   const { rows } = await pool.query(
-    `SELECT s.user_id, s.amount_wei, s.last_fired_cycle,
+    `SELECT s.user_id,
+            s.enabled, s.amount_wei, s.last_fired_cycle,
+            s.lgns_enabled, s.lgns_amount, s.lgns_last_fired_cycle,
             w.id, w.address, w.kind, w.ciphertext, w.iv, w.tag
        FROM watch_settings s
        JOIN wallets w ON w.user_id = s.user_id
-      WHERE s.enabled = true AND w.kind = 'key'
+      WHERE w.kind = 'key' AND (s.enabled = true OR s.lgns_enabled = true)
       ORDER BY s.user_id`
   );
   return rows;
 }
 
-/** Atomically claim this settlement cycle for one account. */
+/** Atomically claim this settlement cycle for one account's DAI watcher. */
 export async function claimWatchCycle(pool, userId, cycleKey) {
   const { rowCount } = await pool.query(
     `UPDATE watch_settings
@@ -194,7 +214,7 @@ export async function claimWatchCycle(pool, userId, cycleKey) {
   return rowCount > 0;
 }
 
-/** Release the claim so a failed preflight attempt can retry the same cycle. */
+/** Release the DAI claim so a failed preflight attempt can retry the same cycle. */
 export async function clearWatchCycleClaim(pool, userId, cycleKey) {
   await pool.query(
     "UPDATE watch_settings SET last_fired_cycle = NULL WHERE user_id = $1 AND last_fired_cycle = $2",
@@ -202,27 +222,49 @@ export async function clearWatchCycleClaim(pool, userId, cycleKey) {
   );
 }
 
+/** Atomically claim this settlement cycle for one account's LGNS watcher. */
+export async function claimLgnsWatchCycle(pool, userId, cycleKey) {
+  const { rowCount } = await pool.query(
+    `UPDATE watch_settings
+        SET lgns_last_fired_cycle = $2
+      WHERE user_id = $1
+        AND lgns_enabled = true
+        AND lgns_last_fired_cycle IS DISTINCT FROM $2`,
+    [userId, cycleKey]
+  );
+  return rowCount > 0;
+}
+
+/** Release the LGNS claim so a failed preflight attempt can retry the same cycle. */
+export async function clearLgnsWatchCycleClaim(pool, userId, cycleKey) {
+  await pool.query(
+    "UPDATE watch_settings SET lgns_last_fired_cycle = NULL WHERE user_id = $1 AND lgns_last_fired_cycle = $2",
+    [userId, cycleKey]
+  );
+}
+
 export async function recordWatchRun(
   pool,
-  { userId, cycleKey, amountWei, status, txHash = null, approveHash = null, error = null }
+  { userId, kind = "dai", cycleKey, amountWei, status, txHash = null, approveHash = null, error = null }
 ) {
   const { rows } = await pool.query(
-    `INSERT INTO watch_runs (user_id, cycle_key, amount_wei, status, tx_hash, approve_hash, error)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
+    `INSERT INTO watch_runs (user_id, kind, cycle_key, amount_wei, status, tx_hash, approve_hash, error)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING id, created_at`,
-    [userId, cycleKey, amountWei, status, txHash, approveHash, error]
+    [userId, kind, cycleKey, amountWei, status, txHash, approveHash, error]
   );
   return rows[0];
 }
 
-export async function getRecentWatchRuns(pool, userId, limit = 10) {
+export async function getRecentWatchRuns(pool, userId, limit = 10, kind = null) {
   const { rows } = await pool.query(
-    `SELECT id, cycle_key, amount_wei, status, tx_hash, approve_hash, error, created_at
+    `SELECT id, kind, cycle_key, amount_wei, status, tx_hash, approve_hash, error, created_at
        FROM watch_runs
       WHERE user_id = $1
+        AND ($3::text IS NULL OR kind = $3::text)
       ORDER BY created_at DESC
       LIMIT $2`,
-    [userId, Math.min(50, Math.max(1, limit))]
+    [userId, Math.min(50, Math.max(1, limit)), kind]
   );
   return rows;
 }

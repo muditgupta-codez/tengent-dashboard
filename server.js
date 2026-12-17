@@ -110,13 +110,19 @@ function publicWallet(row) {
 }
 
 function publicWatch(row) {
-  if (!row) return { enabled: false, amountWei: null, lastFiredCycle: null };
-  return { enabled: row.enabled, amountWei: row.amount_wei, lastFiredCycle: row.last_fired_cycle };
+  const dai = row
+    ? { enabled: row.enabled, amountWei: row.amount_wei, lastFiredCycle: row.last_fired_cycle }
+    : { enabled: false, amountWei: null, lastFiredCycle: null };
+  const lgns = row
+    ? { enabled: row.lgns_enabled, amountWei: row.lgns_amount, lastFiredCycle: row.lgns_last_fired_cycle }
+    : { enabled: false, amountWei: null, lastFiredCycle: null };
+  return { dai, lgns };
 }
 
 function publicWatchRun(r) {
   return {
     id: r.id,
+    kind: r.kind || "dai",
     cycleKey: r.cycle_key,
     amountWei: r.amount_wei,
     status: r.status,
@@ -124,6 +130,18 @@ function publicWatchRun(r) {
     txUrl: r.tx_hash ? `${CFG.explorer}/tx/${r.tx_hash}` : null,
     error: r.error,
     createdAt: r.created_at,
+  };
+}
+
+async function watchStateFor(userId, limit = 8) {
+  const watch = await getWatchSettings(pool, userId);
+  const [daiRuns, lgnsRuns] = await Promise.all([
+    getRecentWatchRuns(pool, userId, limit, "dai"),
+    getRecentWatchRuns(pool, userId, limit, "lgns"),
+  ]);
+  return {
+    watch: publicWatch(watch),
+    runs: { dai: daiRuns.map(publicWatchRun), lgns: lgnsRuns.map(publicWatchRun) },
   };
 }
 
@@ -311,7 +329,7 @@ app.get(
         wallet: null,
         data: null,
         watch: publicWatch(null),
-        runs: [],
+        runs: { dai: [], lgns: [] },
       });
     }
 
@@ -322,15 +340,14 @@ app.get(
       resetProvider();
       throw new HttpError(502, "Chain read failed: " + (err.shortMessage || err.message || String(err)).split("\n")[0]);
     }
-    const watch = await getWatchSettings(pool, user.id);
-    const runs = await getRecentWatchRuns(pool, user.id, 8);
+    const { watch, runs } = await watchStateFor(user.id, 8);
     res.set("Cache-Control", "no-store");
     res.json({
       user: { email: user.email },
       wallet: publicWallet(wallet),
       data,
-      watch: publicWatch(watch),
-      runs: runs.map(publicWatchRun),
+      watch,
+      runs,
     });
   })
 );
@@ -342,10 +359,9 @@ app.get(
   wrap(async (req, res) => {
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, "Not signed in.");
-    const watch = await getWatchSettings(pool, user.id);
-    const runs = await getRecentWatchRuns(pool, user.id, 8);
+    const { watch, runs } = await watchStateFor(user.id, 8);
     res.set("Cache-Control", "no-store");
-    res.json({ watch: publicWatch(watch), runs: runs.map(publicWatchRun) });
+    res.json({ watch, runs });
   })
 );
 
@@ -355,6 +371,15 @@ app.put(
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, "Not signed in.");
     const wallet = await walletFor(user.id);
+
+    const kind = String(req.body?.kind || "dai").trim().toLowerCase();
+    if (kind !== "dai" && kind !== "lgns") {
+      throw new HttpError(400, "Choose a DAI or LGNS watcher.");
+    }
+    const isLgns = kind === "lgns";
+    const label = isLgns ? "LGNS" : "DAI";
+    const article = isLgns ? "an" : "a";
+    const decimals = isLgns ? 9 : 18;
 
     const enabled = Boolean(req.body?.enabled);
     if (enabled && wallet.kind !== "key") {
@@ -366,23 +391,27 @@ app.put(
     let amountWei;
     if (raw) {
       if (!/^\d+(\.\d+)?$/.test(raw)) {
-        throw new HttpError(400, "Enter a DAI amount greater than zero.");
+        throw new HttpError(400, `Enter ${article} ${label} amount greater than zero.`);
       }
       try {
-        amountWei = parseUnits(raw, 18);
+        amountWei = parseUnits(raw, decimals);
       } catch {
-        throw new HttpError(400, "Invalid DAI amount — at most 18 decimal places.");
+        throw new HttpError(400, `Invalid ${label} amount — at most ${decimals} decimal places.`);
       }
-      if (amountWei <= 0n) throw new HttpError(400, "Enter a DAI amount greater than zero.");
+      if (amountWei <= 0n) throw new HttpError(400, `Enter ${article} ${label} amount greater than zero.`);
     } else {
-      amountWei = BigInt(prev?.amount_wei || "0");
+      amountWei = BigInt((isLgns ? prev?.lgns_amount : prev?.amount_wei) || "0");
     }
 
     if (enabled && amountWei <= 0n) {
-      throw new HttpError(400, "Enter a DAI amount to auto-participate.");
+      throw new HttpError(
+        400,
+        isLgns ? "Enter an LGNS amount to auto-burn." : "Enter a DAI amount to auto-participate."
+      );
     }
 
     const row = await upsertWatchSettings(pool, user.id, {
+      kind,
       enabled,
       amountWei: amountWei.toString(),
     });

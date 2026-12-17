@@ -25,16 +25,28 @@ import, live on-chain state, and one-tap automation actions.
   queued Power, daily quota via the lens, and LGNS / AiLGNS burn parameters.
 - **Actions** (`/api/actions/participate`, `/api/actions/burn`) preflight checks
   on-chain, approve the exact amount if needed, send, and wait for a receipt.
-- **Background watcher** (`src/watcher.js`) — one in-process poller for all
-  accounts (`GET/PUT /api/watch` configures it per account). When at least one
-  account has it enabled, it polls the live lens daily DAI quota and
-  `depositsOpen`; each account fires `participate(amount)` at most once per
-  settlement cycle (UTC date shifted so the day starts at 16:00 UTC), claiming
-  `watch_settings.last_fired_cycle` atomically before sending. Preflight-only
-  failures release the claim and retry with a throttle (no deposit was sent);
-  failures after a deposit tx may have been sent keep the claim so nothing is
-  double-sent. Only accounts with a signing wallet can enable it. Runs are
-  written to `watch_runs` and shown on the dashboard.
+- **Background watchers** (`src/watcher.js`) — one in-process poller for all
+  accounts (`GET/PUT /api/watch` configures it per account with `kind: "dai"`
+  or `"lgns"`). The dashboard shows one watcher card with a **DAI / LGNS tab
+  toggle**; each tab has its own enable toggle, per-cycle amount, status, hint
+  and recent run history.
+  - **DAI**: when at least one account enables it, the poller reads the live
+    lens daily quota and `depositsOpen`; each account fires `participate(amount)`
+    at most once per settlement cycle (UTC date shifted so the day starts at
+    16:00 UTC), atomically claiming `watch_settings.last_fired_cycle` before
+    sending.
+  - **LGNS**: when at least one account enables it, the poller reads
+    `lens.burnBudgetRemainingToday()` and `ledger.lgnsPowerRate()` and computes
+    gross Power as `(amountRaw * rate) / 10^9`; each account fires
+    `burnForPower(amount)` at most once per settlement cycle, claiming
+    `watch_settings.lgns_last_fired_cycle` before sending.
+  - For both watchers, preflight-only failures release the claim and retry with
+    a throttle (no transaction was sent); failures after a send-stage
+    transaction keep the claim so nothing is double-sent. Only accounts with a
+    signing wallet can enable them. Runs are written to `watch_runs` with
+    `kind = 'dai' | 'lgns'` and shown in the matching tab.
+  - Both watchers for the same account run sequentially to avoid nonce
+    collisions; different accounts run concurrently.
 
 ## Environment
 
@@ -48,7 +60,7 @@ import, live on-chain state, and one-tap automation actions.
 | `BURN_SLIPPAGE_BPS` | AiLGNS `minPower` tolerance (default `500` = 5%). |
 | `BURN_DEADLINE_SECONDS` | AiLGNS deadline (default `600`). |
 | `WATCH_WORKER` | Set to `false` to disable the in-process background watcher. |
-| `WATCH_POLL_SECONDS` | Quota poll interval while watchers are enabled (default `2`). |
+| `WATCH_POLL_SECONDS` | Quota/budget poll interval while watchers are enabled (default `2`). |
 | `WATCH_CONCURRENCY` | Accounts fired in parallel per tick (default `4`). |
 | `WATCH_RETRY_DELAY_SECONDS` | Delay after a preflight-only failure before retrying (default `20`). |
 | `WATCH_MAX_ATTEMPTS` | Max preflight attempts per account per cycle (default `15`). |

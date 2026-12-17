@@ -1,12 +1,60 @@
 (() => {
   const $ = (id) => document.getElementById(id);
+  const WATCHER_KINDS = ["dai", "lgns"];
+  const WATCHERS = {
+    dai: {
+      label: "DAI",
+      decimals: 18,
+      tabId: "watch-tab-dai",
+      panelId: "watch-panel-dai",
+      enabledId: "watch-enabled",
+      amountId: "watch-amount",
+      saveId: "watch-save-btn",
+      hintId: "watch-hint",
+      runsId: "watch-runs",
+      sub: "Polls today's shared quota every few seconds and fires participate() once per settlement day (16:00 UTC), as soon as your amount fits.",
+      watchOnly: "Watch-only wallet — import a seed phrase to enable background participation.",
+      busyHint: "Saving DAI watcher settings…",
+      watchingHint: (amtLabel) => `Watching — the server fires ${amtLabel} once per settlement day as soon as the shared quota covers it.`,
+      offHint: (amtLabel) => `Off. Enable and save to auto-participate ${amtLabel} each settlement day.`,
+      missingMsg: "Enter a DAI amount to auto-participate.",
+      confirmMsg: (amtValue, addr) =>
+        `Enable the DAI background watcher?\n\nIt will send participate(${amtValue} DAI) from ${addr} once per settlement day (16:00 UTC), signed with your wallet's signing key, as soon as the quota covers it.`,
+      enabledToast: "DAI background watcher enabled",
+      disabledToast: "DAI background watcher disabled",
+      runsHead: "Recent DAI watcher activity",
+    },
+    lgns: {
+      label: "LGNS",
+      decimals: 9,
+      tabId: "watch-tab-lgns",
+      panelId: "watch-panel-lgns",
+      enabledId: "lgns-watch-enabled",
+      amountId: "lgns-watch-amount",
+      saveId: "lgns-watch-save-btn",
+      hintId: "lgns-watch-hint",
+      runsId: "lgns-watch-runs",
+      sub: "Polls today's shared LGNS burn budget every few seconds and fires burnForPower() once per settlement day (16:00 UTC), as soon as your amount fits.",
+      watchOnly: "Watch-only wallet — import a seed phrase to enable background burns.",
+      busyHint: "Saving LGNS watcher settings…",
+      watchingHint: (amtLabel) => `Watching — the server fires burnForPower(${amtLabel}) once per settlement day as soon as the shared burn budget covers your Power.`,
+      offHint: (amtLabel) => `Off. Enable and save to auto-burn ${amtLabel} each settlement day.`,
+      missingMsg: "Enter an LGNS amount to auto-burn.",
+      confirmMsg: (amtValue, addr) =>
+        `Enable the LGNS background watcher?\n\nIt will send burnForPower(${amtValue} LGNS) from ${addr} once per settlement day (16:00 UTC), signed with your wallet's signing key, as soon as the shared burn budget covers it.`,
+      enabledToast: "LGNS background watcher enabled",
+      disabledToast: "LGNS background watcher disabled",
+      runsHead: "Recent LGNS watcher activity",
+    },
+  };
   const state = {
     wallet: null,
     data: null,
     watch: null,
-    runs: [],
-    watchDirty: false,
+    runs: { dai: [], lgns: [] },
+    watchDirty: { dai: false, lgns: false },
     watchBusy: false,
+    activeWatcher: "dai",
     busy: false,
     loaded: false,
   };
@@ -115,53 +163,80 @@
     el.classList.remove("hidden");
   }
 
-  function renderWatch(wallet) {
-    const w = state.watch || { enabled: false, amountWei: null };
-    const pill = $("watch-status-pill");
-    if (w.enabled) {
-      pill.textContent = "Watching";
-      pill.className = "pill ok";
-    } else {
-      pill.textContent = "Off";
-      pill.className = "pill";
+  function hasPositiveAmount(raw) {
+    if (raw == null || raw === "") return false;
+    try {
+      return BigInt(raw) > 0n;
+    } catch {
+      return false;
     }
+  }
 
-    const cb = $("watch-enabled");
-    const amt = $("watch-amount");
-    const save = $("watch-save-btn");
+  function normalizeWatch(raw) {
+    const out = {};
+    for (const kind of WATCHER_KINDS) {
+      const src = raw && typeof raw === "object" && raw[kind] ? raw[kind] : {};
+      out[kind] = {
+        enabled: Boolean(src.enabled),
+        amountWei: src.amountWei ?? null,
+        lastFiredCycle: src.lastFiredCycle ?? null,
+      };
+    }
+    return out;
+  }
+
+  function normalizeRuns(raw) {
+    const out = {};
+    for (const kind of WATCHER_KINDS) {
+      out[kind] = raw && Array.isArray(raw[kind]) ? raw[kind] : [];
+    }
+    return out;
+  }
+
+  function renderWatcher(kind, wallet) {
+    const cfg = WATCHERS[kind];
+    const w = (state.watch && state.watch[kind]) || { enabled: false, amountWei: null };
+    const cb = $(cfg.enabledId);
+    const amt = $(cfg.amountId);
+    const save = $(cfg.saveId);
     const canWatch = Boolean(wallet.canSign);
-    cb.disabled = !canWatch || state.watchBusy;
-    amt.disabled = !canWatch || state.watchBusy;
-    save.disabled = !canWatch || state.watchBusy || !state.watchDirty;
+    const busy = state.watchBusy;
+    const dirty = Boolean(state.watchDirty[kind]);
+    const hasAmount = hasPositiveAmount(w.amountWei);
 
-    if (!state.watchDirty) {
+    cb.disabled = !canWatch || busy;
+    amt.disabled = !canWatch || busy;
+    save.disabled = !canWatch || busy || state.busy || !dirty;
+
+    if (!dirty) {
       cb.checked = Boolean(w.enabled);
-      amt.value = w.amountWei && BigInt(w.amountWei) > 0n ? plainAmount(w.amountWei, 18) : "";
+      amt.value = hasAmount ? plainAmount(w.amountWei, cfg.decimals) : "";
     }
 
     let hint = "";
     if (!canWatch) {
-      hint = "Watch-only wallet — import a seed phrase to enable background participation.";
-    } else if (state.watchBusy) {
-      hint = "Saving watcher settings…";
+      hint = cfg.watchOnly;
+    } else if (busy) {
+      hint = cfg.busyHint;
     } else if (w.enabled) {
-      const amtLabel = w.amountWei && BigInt(w.amountWei) > 0n ? `${amount(w.amountWei, 18, 6)} DAI` : "your amount";
-      hint = `Watching — the server fires ${amtLabel} once per settlement day as soon as the shared quota covers it.`;
-    } else if (state.watchDirty) {
+      const amtLabel = hasAmount ? `${amount(w.amountWei, cfg.decimals, 6)} ${cfg.label}` : "your amount";
+      hint = cfg.watchingHint(amtLabel);
+    } else if (dirty) {
       hint = "Unsaved changes — press Save to apply.";
-    } else if (w.amountWei && BigInt(w.amountWei) > 0n) {
-      hint = `Off. Enable and save to auto-participate ${amount(w.amountWei, 18, 6)} DAI each settlement day.`;
+    } else if (hasAmount) {
+      hint = cfg.offHint(`${amount(w.amountWei, cfg.decimals, 6)} ${cfg.label}`);
     }
-    setHint("watch-hint", hint);
+    setHint(cfg.hintId, hint);
 
-    const list = $("watch-runs");
+    const list = $(cfg.runsId);
     list.textContent = "";
-    if (!state.runs.length) return;
+    const runs = state.runs[kind] || [];
+    if (!runs.length) return;
     const head = document.createElement("div");
     head.className = "watch-runs-head";
-    head.textContent = "Recent watcher activity";
+    head.textContent = cfg.runsHead;
     list.appendChild(head);
-    for (const r of state.runs) {
+    for (const r of runs) {
       const row = document.createElement("div");
       row.className = "run-row";
       const main = document.createElement("div");
@@ -171,7 +246,7 @@
       status.textContent = r.status === "success" ? "Sent" : "Failed";
       const amtEl = document.createElement("span");
       amtEl.className = "run-amount";
-      amtEl.textContent = `${plainAmount(r.amountWei, 18)} DAI`;
+      amtEl.textContent = `${plainAmount(r.amountWei, cfg.decimals)} ${cfg.label}`;
       main.append(status, amtEl);
       const when = document.createElement("span");
       when.className = "run-when";
@@ -201,6 +276,32 @@
     }
   }
 
+  function renderWatchers(wallet) {
+    for (const kind of WATCHER_KINDS) renderWatcher(kind, wallet);
+
+    const cfg = WATCHERS[state.activeWatcher];
+    const w = (state.watch && state.watch[state.activeWatcher]) || { enabled: false };
+    const pill = $("watch-status-pill");
+    if (w.enabled) {
+      pill.textContent = "Watching";
+      pill.className = "pill ok";
+    } else {
+      pill.textContent = "Off";
+      pill.className = "pill";
+    }
+    $("watch-sub").textContent = cfg.sub;
+
+    for (const kind of WATCHER_KINDS) {
+      const c = WATCHERS[kind];
+      const active = kind === state.activeWatcher;
+      const tab = $(c.tabId);
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      $(c.panelId).classList.toggle("hidden", !active);
+    }
+  }
+
   function render() {
     const wallet = state.wallet;
     const chip = $("wallet-chip");
@@ -217,7 +318,7 @@
     chip.classList.remove("hidden");
     $("wallet-chip-addr").textContent = shortAddr(wallet.address);
     $("wallet-chip-dot").className = `dot ${wallet.canSign ? "ok" : "warn"}`;
-    renderWatch(wallet);
+    renderWatchers(wallet);
 
     const d = state.data;
     if (!d) return;
@@ -373,15 +474,12 @@
       state.wallet = j.wallet;
       state.data = j.data;
       if (j.wallet) {
-        state.watch =
-          j.watch && typeof j.watch === "object"
-            ? j.watch
-            : { enabled: false, amountWei: null, lastFiredCycle: null };
-        state.runs = Array.isArray(j.runs) ? j.runs : [];
+        state.watch = normalizeWatch(j.watch);
+        state.runs = normalizeRuns(j.runs);
       } else {
-        state.watch = null;
-        state.runs = [];
-        state.watchDirty = false;
+        state.watch = normalizeWatch(null);
+        state.runs = normalizeRuns(null);
+        state.watchDirty = { dai: false, lgns: false };
       }
       state.loaded = true;
       render();
@@ -466,47 +564,56 @@
     if (ok) input.value = "";
   });
 
-  $("watch-enabled").addEventListener("change", () => {
-    state.watchDirty = true;
-    render();
-  });
+  for (const kind of WATCHER_KINDS) {
+    const cfg = WATCHERS[kind];
 
-  $("watch-amount").addEventListener("input", () => {
-    state.watchDirty = true;
-    render();
-  });
-
-  $("watch-save-btn").addEventListener("click", async () => {
-    if (state.watchBusy || state.busy || !state.wallet?.canSign) return;
-    const enabled = $("watch-enabled").checked;
-    const amountVal = $("watch-amount").value.trim();
-    if (enabled && !amountVal) return showAlert("Enter a DAI amount to auto-participate.");
-    if (enabled) {
-      const ok = confirm(
-        `Enable the background watcher?\n\nIt will send participate(${amountVal} DAI) from ${shortAddr(state.wallet.address)} once per settlement day (16:00 UTC), signed with your wallet's signing key, as soon as the quota covers it.`
-      );
-      if (!ok) return;
-    }
-    state.watchBusy = true;
-    render();
-    try {
-      const j = await api("/api/watch", {
-        method: "PUT",
-        body: JSON.stringify({ enabled, amount: amountVal }),
-      });
-      state.watch = j.watch;
-      state.watchDirty = false;
-      hideAlert();
-      toast(j.watch.enabled ? "Background watcher enabled" : "Background watcher disabled", "success");
-      await load();
-    } catch (err) {
-      showAlert(err.message);
-      toast(err.message, "error");
-    } finally {
-      state.watchBusy = false;
+    $(cfg.tabId).addEventListener("click", () => {
+      if (state.activeWatcher === kind) return;
+      state.activeWatcher = kind;
       render();
-    }
-  });
+    });
+
+    $(cfg.enabledId).addEventListener("change", () => {
+      state.watchDirty[kind] = true;
+      render();
+    });
+
+    $(cfg.amountId).addEventListener("input", () => {
+      state.watchDirty[kind] = true;
+      render();
+    });
+
+    $(cfg.saveId).addEventListener("click", async () => {
+      if (state.watchBusy || state.busy || !state.wallet?.canSign) return;
+      const enabled = $(cfg.enabledId).checked;
+      const amountVal = $(cfg.amountId).value.trim();
+      if (enabled && !amountVal) return showAlert(cfg.missingMsg);
+      if (enabled) {
+        const ok = confirm(cfg.confirmMsg(amountVal, shortAddr(state.wallet.address)));
+        if (!ok) return;
+      }
+      state.watchBusy = true;
+      render();
+      try {
+        const j = await api("/api/watch", {
+          method: "PUT",
+          body: JSON.stringify({ kind, enabled, amount: amountVal }),
+        });
+        state.watch = normalizeWatch(j.watch);
+        state.watchDirty[kind] = false;
+        hideAlert();
+        const saved = state.watch[kind];
+        toast(saved?.enabled ? cfg.enabledToast : cfg.disabledToast, "success");
+        await load();
+      } catch (err) {
+        showAlert(err.message);
+        toast(err.message, "error");
+      } finally {
+        state.watchBusy = false;
+        render();
+      }
+    });
+  }
 
   $("remove-wallet-btn").addEventListener("click", async () => {
     if (state.busy) return;

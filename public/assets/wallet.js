@@ -233,13 +233,10 @@
     }
 
     const importCard = $("import-card");
-    const walletsCard = $("wallets-card");
     const paymentCard = $("payment-card");
     if (slots.available > 0) {
       importCard.classList.remove("hidden");
       paymentCard.style.display = "none";
-      walletsCard.classList.remove("flush-bottom");
-      paymentCard.classList.remove("flush-top");
       $("import-title").textContent = wallets.length ? "Add another wallet" : "Link a wallet";
       $("import-sub").textContent = wallets.length
         ? `You have ${slots.available} additional wallet slot${slots.available === 1 ? "" : "s"} ready.`
@@ -247,8 +244,6 @@
     } else {
       importCard.classList.add("hidden");
       paymentCard.style.display = "";
-      walletsCard.classList.add("flush-bottom");
-      paymentCard.classList.add("flush-top");
       if (slots.treasury) $("pay-address").textContent = slots.treasury;
     }
   }

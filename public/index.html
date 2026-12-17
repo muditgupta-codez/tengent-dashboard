@@ -126,6 +126,43 @@
           </div>
         </section>
 
+        <section class="card quota-card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Daily LGNS quota</div>
+              <div class="card-sub">Shared network-wide LGNS burn Power budget, read from the lens contract</div>
+            </div>
+            <span class="pill" id="lgns-quota-badge">—</span>
+          </div>
+          <div class="quota-track"><div class="quota-fill" id="lgns-quota-fill"></div></div>
+          <div class="quota-figures">
+            <span><strong id="lgns-quota-left">—</strong> left today</span>
+            <span>of <strong id="lgns-quota-cap">—</strong> Power</span>
+          </div>
+          <div class="kv">
+            <div class="kv-item">
+              <div class="kv-label">Queued ahead (network)</div>
+              <div class="kv-value" id="lgns-quota-queued">—</div>
+            </div>
+            <div class="kv-item">
+              <div class="kv-label">Power rate</div>
+              <div class="kv-value" id="lgns-quota-rate">—</div>
+            </div>
+            <div class="kv-item">
+              <div class="kv-label">Burn queue</div>
+              <div class="kv-value" id="lgns-quota-queue">—</div>
+            </div>
+            <div class="kv-item">
+              <div class="kv-label">Next supply window</div>
+              <div class="kv-value" id="lgns-quota-reset">—</div>
+            </div>
+            <div class="kv-item">
+              <div class="kv-label">Block</div>
+              <div class="kv-value" id="lgns-quota-block">—</div>
+            </div>
+          </div>
+        </section>
+
         <section class="card" style="margin-bottom:14px">
           <div class="card-head">
             <div>
@@ -258,6 +295,6 @@
   </div>
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
-  <script src="/assets/dashboard.js?v=20261217-balances" defer></script>
+  <script src="/assets/dashboard.js?v=20261217-lgns-quota" defer></script>
 </body>
 </html>

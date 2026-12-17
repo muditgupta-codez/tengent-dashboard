@@ -361,6 +361,36 @@
     $("kv-reset").textContent = resetText();
     $("kv-block").textContent = n.block != null ? Number(n.block).toLocaleString("en-US") : "—";
 
+    // LGNS quota (shared burn Power budget for this supply window)
+    const lgnsLeft = b.budgetLgnsPower != null ? BigInt(b.budgetLgnsPower) : null;
+    const lgnsCap = b.capLgns != null ? BigInt(b.capLgns) : null;
+    const lgnsPct =
+      lgnsLeft != null && lgnsCap != null && lgnsCap > 0n
+        ? Number((lgnsLeft * 10000n) / lgnsCap) / 100
+        : 0;
+    $("lgns-quota-fill").style.width = `${Math.max(0, Math.min(100, lgnsPct)).toFixed(1)}%`;
+    $("lgns-quota-left").textContent = amount(b.budgetLgnsPower, 18, 2);
+    $("lgns-quota-cap").textContent = amount(b.capLgns, 18, 2);
+    const lgnsBadge = $("lgns-quota-badge");
+    if (lgnsLeft == null) {
+      lgnsBadge.textContent = "—";
+      lgnsBadge.className = "pill";
+    } else if (lgnsLeft === 0n) {
+      lgnsBadge.textContent = "Depleted";
+      lgnsBadge.className = "pill warn";
+    } else {
+      lgnsBadge.textContent = "Open";
+      lgnsBadge.className = "pill ok";
+    }
+    $("lgns-quota-queued").textContent =
+      b.queuedBurnPower != null ? `${amount(b.queuedBurnPower, 18, 0)} Power` : "—";
+    $("lgns-quota-rate").textContent =
+      b.lgnsRate != null ? `${amount(b.lgnsRate, 18, 4)} Power / LGNS` : "—";
+    $("lgns-quota-queue").textContent =
+      b.burnQueueLength != null ? `${Number(b.burnQueueLength).toLocaleString("en-US")} entries` : "—";
+    $("lgns-quota-reset").textContent = resetText();
+    $("lgns-quota-block").textContent = n.block != null ? Number(n.block).toLocaleString("en-US") : "—";
+
     // DAI participation
     const partBtn = $("participate-btn");
     if (!wallet.canSign) {

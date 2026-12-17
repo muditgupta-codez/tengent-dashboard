@@ -1,7 +1,7 @@
 import express from "express";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { Wallet, getAddress, isAddress } from "ethers";
+import { Wallet, getAddress, isAddress, parseUnits } from "ethers";
 import {
   createPool,
   migrate,
@@ -14,6 +14,10 @@ import {
   getWalletForUser,
   createWallet,
   deleteWalletForUser,
+  getWatchSettings,
+  upsertWatchSettings,
+  deleteWatchSettingsForUser,
+  getRecentWatchRuns,
 } from "./src/db.js";
 import {
   hashPassword,
@@ -23,8 +27,9 @@ import {
   getMasterKey,
   encryptSecret,
 } from "./src/crypto.js";
-import { readDashboard, resetProvider } from "./src/chain.js";
+import { readDashboard, resetProvider, CFG } from "./src/chain.js";
 import { participate, burn, ActionError } from "./src/actions.js";
+import { startWatcher } from "./src/watcher.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const PUBLIC_DIR = join(__dirname, "public");
@@ -44,6 +49,10 @@ const pool = createPool();
 await migrate(pool);
 await pruneSessions(pool).catch(() => {});
 getMasterKey(DATA_DIR); // fail fast if WALLET_MASTER_KEY is misconfigured
+
+if (process.env.WATCH_WORKER !== "false") {
+  startWatcher(pool);
+}
 
 const app = express();
 app.set("trust proxy", 1);
@@ -97,6 +106,24 @@ function publicWallet(row) {
     kind: row.kind,
     canSign: row.kind === "key",
     createdAt: row.created_at,
+  };
+}
+
+function publicWatch(row) {
+  if (!row) return { enabled: false, amountWei: null, lastFiredCycle: null };
+  return { enabled: row.enabled, amountWei: row.amount_wei, lastFiredCycle: row.last_fired_cycle };
+}
+
+function publicWatchRun(r) {
+  return {
+    id: r.id,
+    cycleKey: r.cycle_key,
+    amountWei: r.amount_wei,
+    status: r.status,
+    txHash: r.tx_hash,
+    txUrl: r.tx_hash ? `${CFG.explorer}/tx/${r.tx_hash}` : null,
+    error: r.error,
+    createdAt: r.created_at,
   };
 }
 
@@ -260,6 +287,7 @@ app.delete(
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, "Not signed in.");
     const removed = await deleteWalletForUser(pool, user.id);
+    if (removed) await deleteWatchSettingsForUser(pool, user.id).catch(() => {});
     res.json({ ok: true, removed });
   })
 );
@@ -273,7 +301,13 @@ app.get(
     if (!user) throw new HttpError(401, "Not signed in.");
     const wallet = await getWalletForUser(pool, user.id);
     if (!wallet) {
-      return res.json({ user: { email: user.email }, wallet: null, data: null });
+      return res.json({
+        user: { email: user.email },
+        wallet: null,
+        data: null,
+        watch: publicWatch(null),
+        runs: [],
+      });
     }
 
     let data;
@@ -283,8 +317,71 @@ app.get(
       resetProvider();
       throw new HttpError(502, "Chain read failed: " + (err.shortMessage || err.message || String(err)).split("\n")[0]);
     }
+    const watch = await getWatchSettings(pool, user.id);
+    const runs = await getRecentWatchRuns(pool, user.id, 8);
     res.set("Cache-Control", "no-store");
-    res.json({ user: { email: user.email }, wallet: publicWallet(wallet), data });
+    res.json({
+      user: { email: user.email },
+      wallet: publicWallet(wallet),
+      data,
+      watch: publicWatch(watch),
+      runs: runs.map(publicWatchRun),
+    });
+  })
+);
+
+// ─── Background watcher API ───────────────────────────────────────────────────
+
+app.get(
+  "/api/watch",
+  wrap(async (req, res) => {
+    const user = await currentUser(req);
+    if (!user) throw new HttpError(401, "Not signed in.");
+    const watch = await getWatchSettings(pool, user.id);
+    const runs = await getRecentWatchRuns(pool, user.id, 8);
+    res.set("Cache-Control", "no-store");
+    res.json({ watch: publicWatch(watch), runs: runs.map(publicWatchRun) });
+  })
+);
+
+app.put(
+  "/api/watch",
+  wrap(async (req, res) => {
+    const user = await currentUser(req);
+    if (!user) throw new HttpError(401, "Not signed in.");
+    const wallet = await walletFor(user.id);
+
+    const enabled = Boolean(req.body?.enabled);
+    if (enabled && wallet.kind !== "key") {
+      throw new HttpError(409, "This wallet is watch-only. Import a private key to enable the watcher.");
+    }
+
+    const prev = await getWatchSettings(pool, user.id);
+    const raw = String(req.body?.amount ?? "").trim();
+    let amountWei;
+    if (raw) {
+      if (!/^\d+(\.\d+)?$/.test(raw)) {
+        throw new HttpError(400, "Enter a DAI amount greater than zero.");
+      }
+      try {
+        amountWei = parseUnits(raw, 18);
+      } catch {
+        throw new HttpError(400, "Invalid DAI amount — at most 18 decimal places.");
+      }
+      if (amountWei <= 0n) throw new HttpError(400, "Enter a DAI amount greater than zero.");
+    } else {
+      amountWei = BigInt(prev?.amount_wei || "0");
+    }
+
+    if (enabled && amountWei <= 0n) {
+      throw new HttpError(400, "Enter a DAI amount to auto-participate.");
+    }
+
+    const row = await upsertWatchSettings(pool, user.id, {
+      enabled,
+      amountWei: amountWei.toString(),
+    });
+    res.json({ watch: publicWatch(row) });
   })
 );
 

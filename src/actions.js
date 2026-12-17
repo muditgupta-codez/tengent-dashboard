@@ -4,9 +4,12 @@ import { POWER_LEDGER_ABI, ERC20_ABI, LGNS_BURN_GATE_ABI } from "./abis.js";
 import { decryptSecret, getMasterKey } from "./crypto.js";
 
 export class ActionError extends Error {
-  constructor(message, status = 400) {
+  constructor(message, status = 400, stage = "preflight") {
     super(message);
     this.status = status;
+    // "preflight" = no deposit tx was sent (safe to retry);
+    // "send" = a transaction may have been broadcast (do NOT auto-retry).
+    this.stage = stage;
   }
 }
 
@@ -57,15 +60,15 @@ function parseAmount(input, decimals, symbol) {
   return amount;
 }
 
-async function waitReceipt(provider, hash, label) {
+async function waitReceipt(provider, hash, label, stage = "send") {
   let receipt;
   try {
     receipt = await provider.waitForTransaction(hash, 1, 180_000);
   } catch (err) {
-    throw new ActionError(`Waiting for the ${label} receipt failed: ${errText(err)}`, 502);
+    throw new ActionError(`Waiting for the ${label} receipt failed: ${errText(err)}`, 502, stage);
   }
-  if (!receipt) throw new ActionError(`${label} was not confirmed within 3 minutes: ${hash}`, 504);
-  if (receipt.status === 0) throw new ActionError(`${label} reverted: ${hash}`, 502);
+  if (!receipt) throw new ActionError(`${label} was not confirmed within 3 minutes: ${hash}`, 504, stage);
+  if (receipt.status === 0) throw new ActionError(`${label} reverted: ${hash}`, 502, stage);
   return receipt;
 }
 
@@ -80,7 +83,7 @@ async function approveIfNeeded({ provider, signer, tokenAddress, spender, amount
   } catch (err) {
     throw new ActionError(`Approval failed: ${errText(err)}`, 502);
   }
-  await waitReceipt(provider, tx.hash, `${symbol} approval`);
+  await waitReceipt(provider, tx.hash, `${symbol} approval`, "preflight");
   return { hash: tx.hash };
 }
 
@@ -129,7 +132,7 @@ export async function participate(amountInput, row) {
   try {
     tx = await ledger.participate(amount, gasPrice != null ? { gasPrice } : {});
   } catch (err) {
-    throw new ActionError(`Participate failed: ${errText(err)}`, 502);
+    throw new ActionError(`Participate failed: ${errText(err)}`, 502, "send");
   }
   const receipt = await waitReceipt(provider, tx.hash, "participate");
   return txResult(tx.hash, approval.hash, receipt);

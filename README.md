@@ -7,7 +7,7 @@ import, live on-chain state, and one-tap automation actions.
 
 - **Express** server (`server.js`) serving server-rendered pages + JSON API.
 - **PostgreSQL** (separate Coolify database resource) via `pg`. Schema is created
-  on boot: `users`, `sessions`, `wallets`.
+  on boot: `users`, `sessions`, `wallets`, `watch_settings`, `watch_runs`.
 - **One wallet per user** is enforced twice: the API refuses a second import and
   the `wallets` table has `UNIQUE (user_id)` (plus `UNIQUE (address)` so the same
   wallet cannot be linked by two accounts).
@@ -23,6 +23,16 @@ import, live on-chain state, and one-tap automation actions.
   queued Power, daily quota via the lens, and LGNS / AiLGNS burn parameters.
 - **Actions** (`/api/actions/participate`, `/api/actions/burn`) preflight checks
   on-chain, approve the exact amount if needed, send, and wait for a receipt.
+- **Background watcher** (`src/watcher.js`) — one in-process poller for all
+  accounts (`GET/PUT /api/watch` configures it per account). When at least one
+  account has it enabled, it polls the live lens daily DAI quota and
+  `depositsOpen`; each account fires `participate(amount)` at most once per
+  settlement cycle (UTC date shifted so the day starts at 16:00 UTC), claiming
+  `watch_settings.last_fired_cycle` atomically before sending. Preflight-only
+  failures release the claim and retry with a throttle (no deposit was sent);
+  failures after a deposit tx may have been sent keep the claim so nothing is
+  double-sent. Only accounts with a private-key wallet can enable it. Runs are
+  written to `watch_runs` and shown on the dashboard.
 
 ## Environment
 
@@ -35,6 +45,11 @@ import, live on-chain state, and one-tap automation actions.
 | `POWER_LEDGER_CONTRACT`, `POWER_LENS_CONTRACT`, `DAI_TOKEN`, `LGNS_TOKEN`, `AILGNS_TOKEN` | Optional address overrides (mainnet defaults built in). |
 | `BURN_SLIPPAGE_BPS` | AiLGNS `minPower` tolerance (default `500` = 5%). |
 | `BURN_DEADLINE_SECONDS` | AiLGNS deadline (default `600`). |
+| `WATCH_WORKER` | Set to `false` to disable the in-process background watcher. |
+| `WATCH_POLL_SECONDS` | Quota poll interval while watchers are enabled (default `2`). |
+| `WATCH_CONCURRENCY` | Accounts fired in parallel per tick (default `4`). |
+| `WATCH_RETRY_DELAY_SECONDS` | Delay after a preflight-only failure before retrying (default `20`). |
+| `WATCH_MAX_ATTEMPTS` | Max preflight attempts per account per cycle (default `15`). |
 
 ## Run locally
 

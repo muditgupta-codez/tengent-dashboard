@@ -140,6 +140,29 @@
           <div class="hint hidden" id="participate-hint"></div>
         </section>
 
+        <section class="card" style="margin-bottom:14px">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Background watcher</div>
+              <div class="card-sub">Polls today's shared quota every few seconds and fires participate() once per settlement day (16:00 UTC), as soon as your amount fits.</div>
+            </div>
+            <span class="pill" id="watch-status-pill">Off</span>
+          </div>
+          <div class="watch-controls">
+            <label class="check" for="watch-enabled">
+              <input type="checkbox" id="watch-enabled">
+              <span>Enable automatic participation</span>
+            </label>
+            <div class="watch-amount-wrap">
+              <input class="input" id="watch-amount" inputmode="decimal" placeholder="DAI amount per day, e.g. 0.1" autocomplete="off" aria-label="Watcher DAI amount">
+              <span class="unit">DAI</span>
+            </div>
+            <button class="btn" type="button" id="watch-save-btn">Save</button>
+          </div>
+          <div class="hint hidden" id="watch-hint"></div>
+          <div class="watch-runs" id="watch-runs"></div>
+        </section>
+
         <section class="grid-2">
           <div class="card">
             <div class="card-head">

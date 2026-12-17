@@ -1,6 +1,15 @@
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { wallet: null, data: null, busy: false, loaded: false };
+  const state = {
+    wallet: null,
+    data: null,
+    watch: null,
+    runs: [],
+    watchDirty: false,
+    watchBusy: false,
+    busy: false,
+    loaded: false,
+  };
 
   /** Format a raw integer amount with explicit en-US digit grouping. */
   function amount(raw, decimals, maxFrac = 4) {
@@ -23,6 +32,16 @@
   function shortAddr(a) {
     if (!a) return "—";
     return `${a.slice(0, 6)}…${a.slice(-4)}`;
+  }
+
+  /** Raw integer wei as a plain decimal string (no grouping) for inputs. */
+  function plainAmount(raw, decimals = 18) {
+    if (raw == null) return "";
+    const s = BigInt(raw).toString();
+    const padded = s.padStart(decimals + 1, "0");
+    const intPart = padded.slice(0, padded.length - decimals);
+    const frac = padded.slice(padded.length - decimals).replace(/0+$/, "");
+    return frac ? `${intPart}.${frac}` : intPart;
   }
 
   function showAlert(message) {
@@ -96,6 +115,92 @@
     el.classList.remove("hidden");
   }
 
+  function renderWatch(wallet) {
+    const w = state.watch || { enabled: false, amountWei: null };
+    const pill = $("watch-status-pill");
+    if (w.enabled) {
+      pill.textContent = "Watching";
+      pill.className = "pill ok";
+    } else {
+      pill.textContent = "Off";
+      pill.className = "pill";
+    }
+
+    const cb = $("watch-enabled");
+    const amt = $("watch-amount");
+    const save = $("watch-save-btn");
+    const canWatch = Boolean(wallet.canSign);
+    cb.disabled = !canWatch || state.watchBusy;
+    amt.disabled = !canWatch || state.watchBusy;
+    save.disabled = !canWatch || state.watchBusy || !state.watchDirty;
+
+    if (!state.watchDirty) {
+      cb.checked = Boolean(w.enabled);
+      amt.value = w.amountWei && BigInt(w.amountWei) > 0n ? plainAmount(w.amountWei, 18) : "";
+    }
+
+    let hint = "";
+    if (!canWatch) {
+      hint = "Watch-only wallet — import a private key to enable background participation.";
+    } else if (state.watchBusy) {
+      hint = "Saving watcher settings…";
+    } else if (w.enabled) {
+      const amtLabel = w.amountWei && BigInt(w.amountWei) > 0n ? `${amount(w.amountWei, 18, 6)} DAI` : "your amount";
+      hint = `Watching — the server fires ${amtLabel} once per settlement day as soon as the shared quota covers it.`;
+    } else if (state.watchDirty) {
+      hint = "Unsaved changes — press Save to apply.";
+    } else if (w.amountWei && BigInt(w.amountWei) > 0n) {
+      hint = `Off. Enable and save to auto-participate ${amount(w.amountWei, 18, 6)} DAI each settlement day.`;
+    }
+    setHint("watch-hint", hint);
+
+    const list = $("watch-runs");
+    list.textContent = "";
+    if (!state.runs.length) return;
+    const head = document.createElement("div");
+    head.className = "watch-runs-head";
+    head.textContent = "Recent watcher activity";
+    list.appendChild(head);
+    for (const r of state.runs) {
+      const row = document.createElement("div");
+      row.className = "run-row";
+      const main = document.createElement("div");
+      main.className = "run-main";
+      const status = document.createElement("span");
+      status.className = `run-status ${r.status}`;
+      status.textContent = r.status === "success" ? "Sent" : "Failed";
+      const amtEl = document.createElement("span");
+      amtEl.className = "run-amount";
+      amtEl.textContent = `${plainAmount(r.amountWei, 18)} DAI`;
+      main.append(status, amtEl);
+      const when = document.createElement("span");
+      when.className = "run-when";
+      when.textContent = new Date(r.createdAt).toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      row.append(main, when);
+      if (r.error) {
+        const err = document.createElement("div");
+        err.className = "run-error";
+        err.textContent = r.error;
+        row.appendChild(err);
+      }
+      if (r.txUrl) {
+        const link = document.createElement("a");
+        link.className = "run-link";
+        link.href = r.txUrl;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "View tx ↗";
+        row.appendChild(link);
+      }
+      list.appendChild(row);
+    }
+  }
+
   function render() {
     const wallet = state.wallet;
     const chip = $("wallet-chip");
@@ -112,6 +217,7 @@
     chip.classList.remove("hidden");
     $("wallet-chip-addr").textContent = shortAddr(wallet.address);
     $("wallet-chip-dot").className = `dot ${wallet.canSign ? "ok" : "warn"}`;
+    renderWatch(wallet);
 
     const d = state.data;
     if (!d) return;
@@ -266,6 +372,17 @@
       }
       state.wallet = j.wallet;
       state.data = j.data;
+      if (j.wallet) {
+        state.watch =
+          j.watch && typeof j.watch === "object"
+            ? j.watch
+            : { enabled: false, amountWei: null, lastFiredCycle: null };
+        state.runs = Array.isArray(j.runs) ? j.runs : [];
+      } else {
+        state.watch = null;
+        state.runs = [];
+        state.watchDirty = false;
+      }
       state.loaded = true;
       render();
       if (manual) toast("State refreshed", "success");
@@ -349,6 +466,48 @@
     if (ok) input.value = "";
   });
 
+  $("watch-enabled").addEventListener("change", () => {
+    state.watchDirty = true;
+    render();
+  });
+
+  $("watch-amount").addEventListener("input", () => {
+    state.watchDirty = true;
+    render();
+  });
+
+  $("watch-save-btn").addEventListener("click", async () => {
+    if (state.watchBusy || state.busy || !state.wallet?.canSign) return;
+    const enabled = $("watch-enabled").checked;
+    const amountVal = $("watch-amount").value.trim();
+    if (enabled && !amountVal) return showAlert("Enter a DAI amount to auto-participate.");
+    if (enabled) {
+      const ok = confirm(
+        `Enable the background watcher?\n\nIt will send participate(${amountVal} DAI) from ${shortAddr(state.wallet.address)} once per settlement day (16:00 UTC), signed with your imported key, as soon as the quota covers it.`
+      );
+      if (!ok) return;
+    }
+    state.watchBusy = true;
+    render();
+    try {
+      const j = await api("/api/watch", {
+        method: "PUT",
+        body: JSON.stringify({ enabled, amount: amountVal }),
+      });
+      state.watch = j.watch;
+      state.watchDirty = false;
+      hideAlert();
+      toast(j.watch.enabled ? "Background watcher enabled" : "Background watcher disabled", "success");
+      await load();
+    } catch (err) {
+      showAlert(err.message);
+      toast(err.message, "error");
+    } finally {
+      state.watchBusy = false;
+      render();
+    }
+  });
+
   $("remove-wallet-btn").addEventListener("click", async () => {
     if (state.busy) return;
     if (!confirm("Remove the linked wallet from this account?\n\nIf a private key was imported, it will be permanently deleted from the database.")) return;
@@ -378,6 +537,6 @@
 
   load();
   setInterval(() => {
-    if (!document.hidden && !state.busy) load();
+    if (!document.hidden && !state.busy && !state.watchBusy) load();
   }, 20000);
 })();

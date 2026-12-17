@@ -855,6 +855,91 @@ input {
   color: #a7f3d0;
 }
 
+.seed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.seed-label {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
+.seed-lengths {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  background: #0a1017;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.seed-len {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.seed-len:hover {
+  color: var(--text);
+}
+
+.seed-len.active {
+  background: #16212d;
+  color: var(--text);
+}
+
+.seed-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.seed-word {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.seed-num {
+  width: 20px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.seed-word .input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 10px;
+  font-size: 13px;
+}
+
+.seed-word .input.missing {
+  border-color: rgba(248, 113, 113, 0.75);
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.12);
+}
+
+.seed-help {
+  font-size: 11.5px;
+  color: var(--dim);
+  line-height: 1.4;
+}
+
 .wallet-panel-form {
   display: flex;
   flex-direction: column;

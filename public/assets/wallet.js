@@ -1,5 +1,6 @@
 (() => {
   const $ = (id) => document.getElementById(id);
+  const SEED_LENGTHS = [12, 15, 18, 21, 24];
 
   async function api(path, options = {}) {
     const res = await fetch(path, {
@@ -42,6 +43,155 @@
   tabSeed.addEventListener("click", () => selectTab("seed"));
   tabWatch.addEventListener("click", () => selectTab("watch"));
 
+  // ─── Per-word seed phrase input ─────────────────────────────────────────────
+
+  let seedLength = 12;
+  const seedGrid = $("seed-grid");
+  const seedInputs = [];
+  const seedLengthButtons = Array.from(document.querySelectorAll(".seed-len"));
+
+  function renderSeedGrid(length, values = []) {
+    seedLength = length;
+    seedGrid.textContent = "";
+    seedInputs.length = 0;
+    seedLengthButtons.forEach((btn) => {
+      const active = Number(btn.dataset.length) === length;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+
+    for (let i = 0; i < length; i++) {
+      const wrap = document.createElement("div");
+      wrap.className = "seed-word";
+
+      const num = document.createElement("span");
+      num.className = "seed-num";
+      num.setAttribute("aria-hidden", "true");
+      num.textContent = String(i + 1);
+
+      const input = document.createElement("input");
+      input.className = "input mono seed-input";
+      input.type = "text";
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.autocapitalize = "none";
+      input.setAttribute("autocorrect", "off");
+      input.setAttribute("aria-label", `Word ${i + 1}`);
+      input.maxLength = 20;
+      input.value = values[i] || "";
+      input.addEventListener("input", onSeedInput);
+      input.addEventListener("keydown", onSeedKeydown);
+      input.addEventListener("paste", onSeedPaste);
+
+      wrap.append(num, input);
+      seedGrid.appendChild(wrap);
+      seedInputs.push(input);
+    }
+  }
+
+  function currentSeedValues() {
+    return seedInputs.map((input) => input.value.trim());
+  }
+
+  function hideSeedError() {
+    $("seed-error").classList.add("hidden");
+  }
+
+  function fillSeedWords(words, start = 0) {
+    let s = start;
+    if (s + words.length > seedInputs.length) {
+      s = Math.max(0, seedInputs.length - words.length);
+    }
+    words.forEach((word, i) => {
+      const target = seedInputs[s + i];
+      if (target) {
+        target.value = word;
+        target.classList.remove("missing");
+      }
+    });
+    const nextIndex = Math.min(s + words.length, seedInputs.length - 1);
+    const next = seedInputs[nextIndex];
+    if (next) {
+      next.focus();
+      if (s + words.length >= seedInputs.length) {
+        const len = next.value.length;
+        next.setSelectionRange(len, len);
+      }
+    }
+  }
+
+  function onSeedInput(event) {
+    const input = event.target;
+    const index = seedInputs.indexOf(input);
+    input.classList.remove("missing");
+    hideSeedError();
+    const raw = input.value;
+    if (/\s/.test(raw)) {
+      const words = raw.toLowerCase().split(/\s+/).filter(Boolean);
+      if (words.length) {
+        fillSeedWords(words, index);
+      } else {
+        input.value = "";
+      }
+      return;
+    }
+    const lowered = raw.toLowerCase();
+    if (lowered !== raw) input.value = lowered;
+  }
+
+  function onSeedKeydown(event) {
+    const index = seedInputs.indexOf(event.target);
+    if (index < 0) return;
+    if (event.key === " ") {
+      event.preventDefault();
+      if (event.target.value.trim() && index < seedInputs.length - 1) {
+        seedInputs[index + 1].focus();
+      }
+    } else if (event.key === "Enter") {
+      if (index < seedInputs.length - 1) {
+        event.preventDefault();
+        seedInputs[index + 1].focus();
+      }
+    } else if (event.key === "Backspace" && event.target.value === "" && index > 0) {
+      const prev = seedInputs[index - 1];
+      prev.focus();
+      prev.setSelectionRange(prev.value.length, prev.value.length);
+    }
+  }
+
+  function onSeedPaste(event) {
+    const clip = event.clipboardData || window.clipboardData;
+    const text = clip ? clip.getData("text") : "";
+    const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length <= 1) return;
+    event.preventDefault();
+    hideSeedError();
+    const index = seedInputs.indexOf(event.target);
+    if (words.length !== seedLength && SEED_LENGTHS.includes(words.length)) {
+      renderSeedGrid(words.length);
+      fillSeedWords(words, 0);
+      return;
+    }
+    const start = index >= 0 && words.length <= seedInputs.length - index ? index : 0;
+    fillSeedWords(words, start);
+  }
+
+  seedLengthButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const length = Number(btn.dataset.length);
+      if (!SEED_LENGTHS.includes(length) || length === seedLength) return;
+      const values = currentSeedValues();
+      renderSeedGrid(length, values);
+      hideSeedError();
+      const firstEmpty = seedInputs.findIndex((input) => !input.value.trim());
+      seedInputs[firstEmpty >= 0 ? firstEmpty : seedInputs.length - 1].focus();
+    });
+  });
+
+  renderSeedGrid(12);
+
+  // ─── Account / wallet linking ───────────────────────────────────────────────
+
   async function loadExisting() {
     let me;
     try {
@@ -78,8 +228,18 @@
     event.preventDefault();
     const errEl = $("seed-error");
     errEl.classList.add("hidden");
-    const seedPhrase = $("seed-phrase").value.trim();
-    if (!seedPhrase) return showErrorEl(errEl, "Enter your seed phrase.");
+    const words = currentSeedValues();
+    let firstEmpty = -1;
+    words.forEach((word, index) => {
+      const missing = !word;
+      seedInputs[index].classList.toggle("missing", missing);
+      if (missing && firstEmpty === -1) firstEmpty = index;
+    });
+    if (firstEmpty !== -1) {
+      seedInputs[firstEmpty].focus();
+      return showErrorEl(errEl, `Enter word ${firstEmpty + 1}.`);
+    }
+    const seedPhrase = words.join(" ").toLowerCase();
     if (!confirm("Derive the first EVM account (m/44'/60'/0'/0/0) from this seed phrase and store its signing key encrypted on the server?\n\nThe seed phrase itself is not stored.")) return;
 
     const btn = $("seed-submit");

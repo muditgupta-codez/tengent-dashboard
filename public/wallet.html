@@ -58,8 +58,18 @@
         </div>
         <form class="wallet-panel-form" id="seed-form" novalidate>
           <div class="field">
-            <label for="seed-phrase">Seed phrase (12–24 words)</label>
-            <input class="input mono" id="seed-phrase" name="seedPhrase" type="password" autocomplete="off" spellcheck="false" placeholder="12–24 words separated by spaces" required>
+            <div class="seed-head">
+              <span class="seed-label" id="seed-label">Seed phrase</span>
+              <div class="seed-lengths" role="group" aria-label="Word count">
+                <button class="seed-len active" type="button" data-length="12" aria-pressed="true">12</button>
+                <button class="seed-len" type="button" data-length="15" aria-pressed="false">15</button>
+                <button class="seed-len" type="button" data-length="18" aria-pressed="false">18</button>
+                <button class="seed-len" type="button" data-length="21" aria-pressed="false">21</button>
+                <button class="seed-len" type="button" data-length="24" aria-pressed="false">24</button>
+              </div>
+            </div>
+            <div class="seed-grid" id="seed-grid" role="group" aria-labelledby="seed-label"></div>
+            <div class="seed-help">Enter each word in order. Pasting a phrase fills the boxes automatically.</div>
           </div>
           <div class="form-error hidden" id="seed-error" role="alert"></div>
           <button class="btn" type="submit" id="seed-submit">Link seed phrase</button>

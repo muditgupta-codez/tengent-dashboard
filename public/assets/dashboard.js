@@ -50,7 +50,9 @@
     },
   };
   const state = {
+    wallets: [],
     wallet: null,
+    walletId: new URLSearchParams(location.search).get("walletId") || null,
     data: null,
     watch: null,
     runs: { dai: [], lgns: [] },
@@ -312,6 +314,34 @@
     }
   }
 
+  function renderWalletSelect() {
+    const sel = $("wallet-select");
+    sel.textContent = "";
+    if (state.wallets.length > 1) {
+      for (const w of state.wallets) {
+        const opt = document.createElement("option");
+        opt.value = String(w.id);
+        opt.textContent = `${shortAddr(w.address)} · ${w.canSign ? "Signing" : "Watch-only"}`;
+        sel.appendChild(opt);
+      }
+      if (state.wallet) sel.value = String(state.wallet.id);
+      sel.classList.remove("hidden");
+    } else {
+      sel.classList.add("hidden");
+    }
+  }
+
+  function switchWallet(walletId) {
+    if (!walletId || String(walletId) === String(state.wallet?.id)) return;
+    state.walletId = String(walletId);
+    state.watchDirty = { dai: false, lgns: false };
+    const url = new URL(location.href);
+    url.searchParams.set("walletId", state.walletId);
+    history.replaceState(null, "", url);
+    hideAlert();
+    load();
+  }
+
   function render() {
     const wallet = state.wallet;
     const chip = $("wallet-chip");
@@ -499,24 +529,54 @@
     aiBtn.disabled = aiDisable;
     setHint("ailgns-hint", aiMsg);
 
-    // Wallet card
-    $("wallet-address").textContent = wallet.address;
-    const kindPill = $("wallet-kind");
-    kindPill.textContent = wallet.canSign ? "Signing wallet" : "Watch-only";
-    kindPill.className = `pill ${wallet.canSign ? "ok" : "warn"}`;
-    $("wallet-created").textContent = wallet.createdAt
-      ? `Linked ${new Date(wallet.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
-      : "";
+    // Linked wallets card
+    $("wallet-count").textContent = `${state.wallets.length} linked`;
+    const list = $("wallets-list");
+    list.textContent = "";
+    for (const w of state.wallets) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = `wallet-item${String(w.id) === String(wallet.id) ? " active" : ""}`;
+      item.setAttribute("aria-pressed", String(String(w.id) === String(wallet.id)));
+
+      const main = document.createElement("span");
+      main.className = "wallet-item-main";
+      const addr = document.createElement("span");
+      addr.className = "wallet-address mono";
+      addr.textContent = w.address;
+      const meta = document.createElement("span");
+      meta.className = "wallet-item-meta";
+      meta.textContent = w.createdAt
+        ? `Linked ${new Date(w.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
+        : "";
+      main.append(addr, meta);
+
+      const pill = document.createElement("span");
+      pill.className = `pill ${w.canSign ? "ok" : "warn"}`;
+      pill.textContent = w.canSign ? "Signing wallet" : "Watch-only";
+      item.append(main, pill);
+      if (String(w.id) === String(wallet.id)) {
+        const viewing = document.createElement("span");
+        viewing.className = "pill info";
+        viewing.textContent = "Viewing";
+        item.appendChild(viewing);
+      }
+      item.addEventListener("click", () => switchWallet(w.id));
+      list.appendChild(item);
+    }
   }
 
   async function load({ manual = false } = {}) {
     try {
-      const j = await api("/api/dashboard");
+      const query = state.walletId ? `?walletId=${encodeURIComponent(state.walletId)}` : "";
+      const j = await api(`/api/dashboard${query}`);
       if (j.user?.email) {
         $("user-email").textContent = j.user.email;
         $("user-avatar").textContent = j.user.email.charAt(0).toUpperCase();
       }
+      state.wallets = Array.isArray(j.wallets) ? j.wallets : j.wallet ? [j.wallet] : [];
       state.wallet = j.wallet;
+      state.walletId = j.wallet?.id ?? null;
       state.data = j.data;
       if (j.wallet) {
         state.watch = normalizeWatch(j.watch);
@@ -527,6 +587,7 @@
         state.watchDirty = { dai: false, lgns: false };
       }
       state.loaded = true;
+      renderWalletSelect();
       render();
       if (manual) toast("State refreshed", "success");
     } catch (err) {
@@ -572,7 +633,7 @@
     if (!val) return showAlert("Enter a DAI amount first.");
     const ok = await runAction(
       "/api/actions/participate",
-      { amount: val },
+      { amount: val, walletId: state.wallet.id },
       `Send participate(${val} DAI) from ${shortAddr(state.wallet.address)}?\n\nThis is signed with the wallet's signing key and spends DAI.`,
       $("participate-btn")
     );
@@ -587,7 +648,7 @@
     if (!val) return showAlert("Enter an LGNS amount first.");
     const ok = await runAction(
       "/api/actions/burn",
-      { kind: "lgns", amount: val },
+      { kind: "lgns", amount: val, walletId: state.wallet.id },
       `Burn ${val} LGNS from ${shortAddr(state.wallet.address)} for Power?\n\nThis is signed with the wallet's signing key.`,
       $("lgns-btn")
     );
@@ -602,7 +663,7 @@
     if (!val) return showAlert("Enter an AiLGNS amount first.");
     const ok = await runAction(
       "/api/actions/burn",
-      { kind: "ailgns", amount: val },
+      { kind: "ailgns", amount: val, walletId: state.wallet.id },
       `Burn ${val} AiLGNS from ${shortAddr(state.wallet.address)} for Power?\n\nThis is signed with the wallet's signing key.`,
       $("ailgns-btn")
     );
@@ -642,7 +703,7 @@
       try {
         const j = await api("/api/watch", {
           method: "PUT",
-          body: JSON.stringify({ kind, enabled, amount: amountVal }),
+          body: JSON.stringify({ kind, enabled, amount: amountVal, walletId: state.wallet.id }),
         });
         state.watch = normalizeWatch(j.watch);
         state.watchDirty[kind] = false;
@@ -670,6 +731,7 @@
   });
 
   $("refresh-btn").addEventListener("click", () => load({ manual: true }));
+  $("wallet-select").addEventListener("change", (event) => switchWallet(event.target.value));
 
   load();
   tickCountdown();

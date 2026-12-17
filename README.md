@@ -7,10 +7,15 @@ import, live on-chain state, and one-tap automation actions.
 
 - **Express** server (`server.js`) serving server-rendered pages + JSON API.
 - **PostgreSQL** (separate Coolify database resource) via `pg`. Schema is created
-  on boot: `users`, `sessions`, `wallets`, `watch_settings`, `watch_runs`.
-- **One wallet per user** is enforced twice: the API refuses a second import and
-  the `wallets` table has `UNIQUE (user_id)` (plus `UNIQUE (address)` so the same
-  wallet cannot be linked by two accounts).
+  on boot: `users`, `sessions`, `wallets`, `wallet_payments`, `watch_settings`,
+  `watch_runs`.
+- **Multiple wallets per account**: the first wallet is free; each additional
+  wallet requires a verified **59 DAI** payment on Anubis Chain to
+  `0x54Ac347c0ec8E53B84Fa1f13B975897373DF65A1` from a linked wallet, submitted
+  by transaction hash to `POST /api/wallet/payments`. Each unique payment adds
+  one wallet slot (enforced by `wallet_payments.tx_hash UNIQUE`). Wallet
+  addresses remain globally unique so the same address cannot be linked twice.
+  The dashboard has a wallet selector and per-wallet watchers/actions.
 - **Wallet import** supports:
   - `kind: "seed"` — a 12/15/18/21/24-word BIP-39 seed phrase. The server
     validates it once, derives the standard first EVM account
@@ -26,10 +31,10 @@ import, live on-chain state, and one-tap automation actions.
 - **Actions** (`/api/actions/participate`, `/api/actions/burn`) preflight checks
   on-chain, approve the exact amount if needed, send, and wait for a receipt.
 - **Background watchers** (`src/watcher.js`) — one in-process poller for all
-  accounts (`GET/PUT /api/watch` configures it per account with `kind: "dai"`
-  or `"lgns"`). The dashboard shows one watcher card with a **DAI / LGNS tab
-  toggle**; each tab has its own enable toggle, per-cycle amount, status, hint
-  and recent run history.
+  wallets (`GET/PUT /api/watch` configures it per wallet with `walletId` and
+  `kind: "dai"` or `"lgns"`). The dashboard shows one watcher card with a
+  **DAI / LGNS tab toggle**; each tab has its own enable toggle, per-cycle amount,
+  status, hint and recent run history.
   - **DAI**: when at least one account enables it, the poller reads the live
     lens daily quota and `depositsOpen`; each account fires `participate(amount)`
     at most once per 12-hour supply window (windows start at **04:00 and 16:00
@@ -50,8 +55,8 @@ import, live on-chain state, and one-tap automation actions.
     transaction keep the claim so nothing is double-sent. Only accounts with a
     signing wallet can enable them. Runs are written to `watch_runs` with
     `kind = 'dai' | 'lgns'` and shown in the matching tab.
-  - Both watchers for the same account run sequentially to avoid nonce
-    collisions; different accounts run concurrently.
+  - Both watchers for the same wallet run sequentially to avoid nonce
+    collisions; different wallets run concurrently.
 
 ## Environment
 

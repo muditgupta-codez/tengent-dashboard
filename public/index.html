@@ -42,6 +42,7 @@
           <p class="page-sub">Live on-chain state for your linked wallet on Anubis Chain.</p>
         </div>
         <div class="top-actions">
+          <select class="input wallet-select hidden" id="wallet-select" aria-label="Active wallet"></select>
           <span class="addr-chip hidden" id="wallet-chip">
             <span class="dot" id="wallet-chip-dot"></span>
             <span id="wallet-chip-addr">—</span>
@@ -278,15 +279,14 @@
         <section class="card">
           <div class="card-head">
             <div>
-              <div class="card-title">Linked wallet</div>
-              <div class="card-sub">One wallet per account</div>
+              <div class="card-title">Linked wallets</div>
+              <div class="card-sub">Choose which linked wallet the dashboard actions and watchers use.</div>
             </div>
-            <span class="pill" id="wallet-kind">—</span>
+            <span class="pill" id="wallet-count">—</span>
           </div>
-          <div class="wallet-address" id="wallet-address">—</div>
+          <div class="wallet-list" id="wallets-list"></div>
           <div class="card-actions">
             <a class="btn btn-ghost btn-sm" href="/wallet">Wallet settings</a>
-            <span class="muted small" id="wallet-created"></span>
           </div>
         </section>
       </div>
@@ -294,6 +294,6 @@
   </div>
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
-  <script src="/assets/dashboard.js?v=20261217-noremove" defer></script>
+  <script src="/assets/dashboard.js?v=20261217-wallets" defer></script>
 </body>
 </html>

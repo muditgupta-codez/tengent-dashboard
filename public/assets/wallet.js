@@ -199,18 +199,99 @@
     } catch {
       return;
     }
-    if (me.wallet) {
-      $("existing-wallet").style.display = "";
-      $("import-card").classList.add("hidden");
-      const kind = $("existing-kind");
-      kind.textContent = me.wallet.canSign ? "Signing wallet" : "Watch-only";
-      kind.className = `pill ${me.wallet.canSign ? "ok" : "warn"}`;
-      $("existing-address").textContent = me.wallet.address;
+    const wallets = Array.isArray(me.wallets) ? me.wallets : me.wallet ? [me.wallet] : [];
+    const slots = me.slots || { available: wallets.length ? 0 : 1, treasury: "0x54Ac347c0ec8E53B84Fa1f13B975897373DF65A1" };
+
+    const list = $("wallets-list");
+    list.textContent = "";
+    if (wallets.length) {
+      $("wallets-card").style.display = "";
+      $("wallet-count").textContent = `${wallets.length} linked`;
+      for (const w of wallets) {
+        const item = document.createElement("div");
+        item.className = "wallet-item";
+        item.style.cursor = "default";
+        const main = document.createElement("span");
+        main.className = "wallet-item-main";
+        const addr = document.createElement("span");
+        addr.className = "wallet-address mono";
+        addr.textContent = w.address;
+        const meta = document.createElement("span");
+        meta.className = "wallet-item-meta";
+        meta.textContent = w.createdAt
+          ? `Linked ${new Date(w.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
+          : "";
+        main.append(addr, meta);
+        const pill = document.createElement("span");
+        pill.className = `pill ${w.canSign ? "ok" : "warn"}`;
+        pill.textContent = w.canSign ? "Signing wallet" : "Watch-only";
+        item.append(main, pill);
+        list.appendChild(item);
+      }
     } else {
-      $("existing-wallet").style.display = "none";
-      $("import-card").classList.remove("hidden");
+      $("wallets-card").style.display = "none";
+    }
+
+    const importCard = $("import-card");
+    if (slots.available > 0) {
+      importCard.classList.remove("hidden");
+      $("payment-card").style.display = "none";
+      $("import-title").textContent = wallets.length ? "Add another wallet" : "Link a wallet";
+      $("import-sub").textContent = wallets.length
+        ? `You have ${slots.available} additional wallet slot${slots.available === 1 ? "" : "s"} ready.`
+        : "Track balances and run automation for this wallet from your dashboard.";
+    } else {
+      importCard.classList.add("hidden");
+      $("payment-card").style.display = "";
+      if (slots.treasury) $("pay-address").textContent = slots.treasury;
     }
   }
+
+  $("copy-pay-address").addEventListener("click", async () => {
+    const address = $("pay-address").textContent.trim();
+    try {
+      await navigator.clipboard.writeText(address);
+      const btn = $("copy-pay-address");
+      const original = btn.textContent;
+      btn.textContent = "Copied";
+      setTimeout(() => (btn.textContent = original), 1600);
+    } catch {
+      const alertEl = $("wallet-alert");
+      alertEl.className = "alert error";
+      alertEl.textContent = "Could not copy automatically — select the address and copy it manually.";
+      alertEl.classList.remove("hidden");
+    }
+  });
+
+  $("payment-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const errEl = $("payment-error");
+    errEl.classList.add("hidden");
+    const txHash = $("payment-tx").value.trim();
+    if (!txHash) return showErrorEl(errEl, "Enter the payment transaction hash.");
+    const btn = $("payment-submit");
+    const original = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Verifying…";
+    try {
+      await api("/api/wallet/payments", {
+        method: "POST",
+        body: JSON.stringify({ txHash }),
+      });
+      $("payment-tx").value = "";
+      await loadExisting();
+      const alertEl = $("wallet-alert");
+      alertEl.className = "alert ok";
+      alertEl.textContent = "Payment verified — you can now add another wallet.";
+      alertEl.classList.remove("hidden");
+      btn.disabled = false;
+      btn.textContent = original;
+    } catch (err) {
+      showErrorEl(errEl, err.message);
+      btn.disabled = false;
+      btn.textContent = original;
+    }
+  });
 
   $("seed-form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -235,11 +316,11 @@
     btn.disabled = true;
     btn.textContent = "Linking…";
     try {
-      await api("/api/wallet", {
+      const created = await api("/api/wallet", {
         method: "POST",
         body: JSON.stringify({ kind: "seed", seedPhrase }),
       });
-      location.href = "/";
+      location.href = created.wallet?.id ? `/?walletId=${encodeURIComponent(created.wallet.id)}` : "/";
     } catch (err) {
       showErrorEl(errEl, err.message);
       btn.disabled = false;
@@ -259,11 +340,11 @@
     btn.disabled = true;
     btn.textContent = "Linking…";
     try {
-      await api("/api/wallet", {
+      const created = await api("/api/wallet", {
         method: "POST",
         body: JSON.stringify({ kind: "watch", address }),
       });
-      location.href = "/";
+      location.href = created.wallet?.id ? `/?walletId=${encodeURIComponent(created.wallet.id)}` : "/";
     } catch (err) {
       showErrorEl(errEl, err.message);
       btn.disabled = false;

@@ -11,12 +11,13 @@ import {
   findSessionUser,
   deleteSession,
   pruneSessions,
-  getWalletForUser,
+  getWalletsForUser,
+  countWalletPaymentsForUser,
+  findWalletPaymentByHash,
+  recordWalletPayment,
   createWallet,
-  deleteWalletForUser,
   getWatchSettings,
   upsertWatchSettings,
-  deleteWatchSettingsForUser,
   getRecentWatchRuns,
 } from "./src/db.js";
 import {
@@ -27,7 +28,7 @@ import {
   getMasterKey,
   encryptSecret,
 } from "./src/crypto.js";
-import { readDashboard, resetProvider, CFG } from "./src/chain.js";
+import { readDashboard, resetProvider, getProvider, CFG } from "./src/chain.js";
 import { participate, burn, ActionError } from "./src/actions.js";
 import { startWatcher } from "./src/watcher.js";
 
@@ -37,6 +38,10 @@ const DATA_DIR = process.env.DATA_DIR || join(__dirname, "data");
 const PORT = Number(process.env.PORT || 3000);
 const SESSION_COOKIE = "tengent_session";
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
+const EXTRA_WALLET_PRICE_DAI = "59";
+const EXTRA_WALLET_PRICE_WEI = parseUnits(EXTRA_WALLET_PRICE_DAI, 18);
+const WALLET_PAYMENT_TREASURY = getAddress("0x54Ac347c0ec8E53B84Fa1f13B975897373DF65A1");
+const DAI_TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -102,6 +107,7 @@ async function currentUser(req) {
 function publicWallet(row) {
   if (!row) return null;
   return {
+    id: String(row.id),
     address: getAddress(row.address),
     kind: row.kind,
     canSign: row.kind === "key",
@@ -133,16 +139,121 @@ function publicWatchRun(r) {
   };
 }
 
-async function watchStateFor(userId, limit = 8) {
-  const watch = await getWatchSettings(pool, userId);
+async function watchStateFor(walletId, limit = 8) {
+  const watch = await getWatchSettings(pool, walletId);
   const [daiRuns, lgnsRuns] = await Promise.all([
-    getRecentWatchRuns(pool, userId, limit, "dai"),
-    getRecentWatchRuns(pool, userId, limit, "lgns"),
+    getRecentWatchRuns(pool, walletId, limit, "dai"),
+    getRecentWatchRuns(pool, walletId, limit, "lgns"),
   ]);
   return {
     watch: publicWatch(watch),
     runs: { dai: daiRuns.map(publicWatchRun), lgns: lgnsRuns.map(publicWatchRun) },
   };
+}
+
+function topicAddress(address) {
+  return "0x" + address.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+}
+
+function pickWallet(wallets, rawId) {
+  if (!wallets.length) return null;
+  if (rawId == null || rawId === "") return wallets[0];
+  return wallets.find((w) => String(w.id) === String(rawId)) || null;
+}
+
+async function walletSlotInfo(userId) {
+  const wallets = await getWalletsForUser(pool, userId);
+  const payments = await countWalletPaymentsForUser(pool, userId);
+  const used = wallets.length;
+  const limit = 1 + payments;
+  return {
+    used,
+    limit,
+    available: Math.max(0, limit - used),
+    priceDai: EXTRA_WALLET_PRICE_DAI,
+    treasury: WALLET_PAYMENT_TREASURY,
+  };
+}
+
+async function verifyWalletPayment(userId, rawHash) {
+  const wallets = await getWalletsForUser(pool, userId);
+  if (!wallets.length) {
+    throw new HttpError(409, "Link your first wallet before adding paid wallet slots.");
+  }
+  const txHash = String(rawHash ?? "").trim().toLowerCase();
+  if (!/^0x[0-9a-f]{64}$/.test(txHash)) {
+    throw new HttpError(400, "Enter a valid payment transaction hash.");
+  }
+  if (await findWalletPaymentByHash(pool, txHash)) {
+    throw new HttpError(409, "That payment transaction has already been used.");
+  }
+
+  const provider = await getProvider();
+  let receipt, tx;
+  try {
+    receipt = await provider.getTransactionReceipt(txHash);
+    if (receipt) tx = await provider.getTransaction(txHash);
+  } catch {
+    throw new HttpError(400, "Could not look up that transaction on Anubis Chain.");
+  }
+  if (!receipt) throw new HttpError(400, "That payment transaction is not confirmed yet.");
+  if (receipt.status !== 1) throw new HttpError(400, "That payment transaction failed on-chain.");
+  if (!tx) throw new HttpError(400, "That payment transaction could not be found.");
+
+  const sender = String(tx.from || "").toLowerCase();
+  const senderWallets = wallets.filter((w) => String(w.address).toLowerCase() === sender);
+  if (!senderWallets.length) {
+    throw new HttpError(400, "Payment must be sent from one of your linked wallets.");
+  }
+  let paidAt = null;
+  try {
+    const block = await provider.getBlock(receipt.blockNumber);
+    if (block) paidAt = Number(block.timestamp) * 1000;
+  } catch {
+    /* timestamp check is best-effort */
+  }
+  const eligibleSender = senderWallets.some((w) => {
+    if (w.kind === "key") return true;
+    if (paidAt == null) return false;
+    return new Date(w.created_at).getTime() <= paidAt;
+  });
+  if (!eligibleSender) {
+    throw new HttpError(400, "Payment must be sent from a wallet linked before the payment.");
+  }
+
+  let paid = 0n;
+  if (String(tx.to || "").toLowerCase() === WALLET_PAYMENT_TREASURY.toLowerCase()) {
+    paid += BigInt(tx.value || 0n);
+  }
+  const fromTopic = topicAddress(sender);
+  const toTopic = topicAddress(WALLET_PAYMENT_TREASURY);
+  for (const log of receipt.logs || []) {
+    if (String(log.address || "").toLowerCase() !== CFG.dai.toLowerCase()) continue;
+    if (String(log.topics?.[0] || "").toLowerCase() !== DAI_TRANSFER_TOPIC) continue;
+    if (String(log.topics?.[1] || "").toLowerCase() !== fromTopic) continue;
+    if (String(log.topics?.[2] || "").toLowerCase() !== toTopic) continue;
+    try {
+      paid += BigInt(log.data);
+    } catch {
+      /* ignore malformed log data */
+    }
+  }
+  if (paid < EXTRA_WALLET_PRICE_WEI) {
+    throw new HttpError(400, `Payment is below the ${EXTRA_WALLET_PRICE_DAI} DAI price.`);
+  }
+
+  try {
+    const row = await recordWalletPayment(pool, {
+      userId,
+      txHash,
+      fromAddress: sender,
+      amountWei: paid.toString(),
+    });
+    return { txHash: row.tx_hash, fromAddress: row.from_address, amountWei: row.amount_wei };
+  } catch (err) {
+    if (err.code === "23505") throw new HttpError(409, "That payment transaction has already been used.");
+    throw err;
+  }
 }
 
 // Light in-memory brake on credential guessing and signups.
@@ -235,8 +346,14 @@ app.get(
   wrap(async (req, res) => {
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, "Not signed in.");
-    const wallet = await getWalletForUser(pool, user.id);
-    res.json({ user: { email: user.email }, wallet: publicWallet(wallet) });
+    const wallets = await getWalletsForUser(pool, user.id);
+    const slots = await walletSlotInfo(user.id);
+    res.json({
+      user: { email: user.email },
+      wallet: publicWallet(wallets[0] || null),
+      wallets: wallets.map(publicWallet),
+      slots,
+    });
   })
 );
 
@@ -246,9 +363,20 @@ app.post(
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, "Not signed in.");
 
-    const existing = await getWalletForUser(pool, user.id);
-    if (existing) {
-      throw new HttpError(409, "Only one wallet per account is allowed. Remove the current wallet first.");
+    const existing = await getWalletsForUser(pool, user.id);
+    if (existing.length >= 1) {
+      const payments = await countWalletPaymentsForUser(pool, user.id);
+      let available = 1 + payments - existing.length;
+      if (available <= 0 && req.body?.paymentTxHash) {
+        await verifyWalletPayment(user.id, req.body.paymentTxHash);
+        available += 1;
+      }
+      if (available <= 0) {
+        throw new HttpError(
+          402,
+          `An additional wallet costs ${EXTRA_WALLET_PRICE_DAI} DAI. Send ${EXTRA_WALLET_PRICE_DAI} DAI on Anubis Chain to ${WALLET_PAYMENT_TREASURY} from a linked wallet, then verify the payment transaction.`
+        );
+      }
     }
 
     let kind = String(req.body?.kind || "").trim();
@@ -293,9 +421,7 @@ app.post(
       row = await createWallet(pool, { userId: user.id, address, kind, ciphertext, iv, tag });
     } catch (err) {
       if (err.code === "23505") {
-        const constraint = String(err.constraint || "");
-        if (constraint.includes("address")) throw new HttpError(409, "That wallet is already linked to another account.");
-        throw new HttpError(409, "Only one wallet per account is allowed. Remove the current wallet first.");
+        throw new HttpError(409, "That wallet is already linked to an account.");
       }
       throw err;
     }
@@ -304,14 +430,14 @@ app.post(
   })
 );
 
-app.delete(
-  "/api/wallet",
+app.post(
+  "/api/wallet/payments",
   wrap(async (req, res) => {
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, "Not signed in.");
-    const removed = await deleteWalletForUser(pool, user.id);
-    if (removed) await deleteWatchSettingsForUser(pool, user.id).catch(() => {});
-    res.json({ ok: true, removed });
+    const payment = await verifyWalletPayment(user.id, req.body?.txHash);
+    const slots = await walletSlotInfo(user.id);
+    res.status(201).json({ payment, slots });
   })
 );
 
@@ -322,16 +448,19 @@ app.get(
   wrap(async (req, res) => {
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, "Not signed in.");
-    const wallet = await getWalletForUser(pool, user.id);
-    if (!wallet) {
+    const wallets = await getWalletsForUser(pool, user.id);
+    if (!wallets.length) {
       return res.json({
         user: { email: user.email },
         wallet: null,
+        wallets: [],
         data: null,
         watch: publicWatch(null),
         runs: { dai: [], lgns: [] },
       });
     }
+    const wallet = pickWallet(wallets, req.query.walletId);
+    if (!wallet) throw new HttpError(404, "Wallet not found.");
 
     let data;
     try {
@@ -340,11 +469,12 @@ app.get(
       resetProvider();
       throw new HttpError(502, "Chain read failed: " + (err.shortMessage || err.message || String(err)).split("\n")[0]);
     }
-    const { watch, runs } = await watchStateFor(user.id, 8);
+    const { watch, runs } = await watchStateFor(wallet.id, 8);
     res.set("Cache-Control", "no-store");
     res.json({
       user: { email: user.email },
       wallet: publicWallet(wallet),
+      wallets: wallets.map(publicWallet),
       data,
       watch,
       runs,
@@ -359,7 +489,13 @@ app.get(
   wrap(async (req, res) => {
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, "Not signed in.");
-    const { watch, runs } = await watchStateFor(user.id, 8);
+    const wallets = await getWalletsForUser(pool, user.id);
+    if (!wallets.length) {
+      return res.json({ watch: publicWatch(null), runs: { dai: [], lgns: [] } });
+    }
+    const wallet = pickWallet(wallets, req.query.walletId);
+    if (!wallet) throw new HttpError(404, "Wallet not found.");
+    const { watch, runs } = await watchStateFor(wallet.id, 8);
     res.set("Cache-Control", "no-store");
     res.json({ watch, runs });
   })
@@ -370,7 +506,7 @@ app.put(
   wrap(async (req, res) => {
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, "Not signed in.");
-    const wallet = await walletFor(user.id);
+    const wallet = await walletFor(user.id, req.body?.walletId);
 
     const kind = String(req.body?.kind || "dai").trim().toLowerCase();
     if (kind !== "dai" && kind !== "lgns") {
@@ -386,7 +522,7 @@ app.put(
       throw new HttpError(409, "This wallet is watch-only. Import a seed phrase to enable the watcher.");
     }
 
-    const prev = await getWatchSettings(pool, user.id);
+    const prev = await getWatchSettings(pool, wallet.id);
     const raw = String(req.body?.amount ?? "").trim();
     let amountWei;
     if (raw) {
@@ -410,7 +546,7 @@ app.put(
       );
     }
 
-    const row = await upsertWatchSettings(pool, user.id, {
+    const row = await upsertWatchSettings(pool, wallet.id, {
       kind,
       enabled,
       amountWei: amountWei.toString(),
@@ -421,9 +557,11 @@ app.put(
 
 // ─── Action API (signs with the linked wallet's imported key) ─────────────────
 
-async function walletFor(userId) {
-  const wallet = await getWalletForUser(pool, userId);
-  if (!wallet) throw new HttpError(409, "Link a wallet before running an action.");
+async function walletFor(userId, walletIdRaw = null) {
+  const wallets = await getWalletsForUser(pool, userId);
+  if (!wallets.length) throw new HttpError(409, "Link a wallet before running an action.");
+  const wallet = pickWallet(wallets, walletIdRaw);
+  if (!wallet) throw new HttpError(404, "Wallet not found.");
   return wallet;
 }
 
@@ -432,7 +570,7 @@ app.post(
   wrap(async (req, res) => {
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, "Not signed in.");
-    const wallet = await walletFor(user.id);
+    const wallet = await walletFor(user.id, req.body?.walletId);
     const result = await participate(req.body?.amount, wallet);
     res.json({ ok: true, ...result });
   })
@@ -443,7 +581,7 @@ app.post(
   wrap(async (req, res) => {
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, "Not signed in.");
-    const wallet = await walletFor(user.id);
+    const wallet = await walletFor(user.id, req.body?.walletId);
     const result = await burn(String(req.body?.kind || ""), req.body?.amount, wallet);
     res.json({ ok: true, ...result });
   })

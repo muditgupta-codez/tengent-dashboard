@@ -53,7 +53,7 @@ function errText(err) {
 }
 
 // In-memory throttle for preflight-only failures (no tx was sent).
-// Key is `${kind}:${userId}:${cycleKey}`. On preflight failure the DB claim is
+// Key is `${kind}:${walletId}:${cycleKey}`. On preflight failure the DB claim is
 // released and the next attempt waits RETRY_DELAY_MS, up to MAX_PREFLIGHT_ATTEMPTS.
 const retryState = new Map();
 
@@ -72,17 +72,18 @@ export function startWatcher(pool) {
   let stopped = false;
 
   async function fireDai(w, cycle, retryKey) {
-    const claimed = await claimWatchCycle(pool, w.user_id, cycle);
+    const claimed = await claimWatchCycle(pool, w.wallet_id, cycle);
     if (!claimed) return;
 
     const amountWhole = formatUnits(BigInt(w.amount_wei), DAI_DECIMALS);
-    console.log(`[watcher] user ${w.user_id}: DAI quota open — firing participate(${amountWhole} DAI) from ${w.address}`);
+    console.log(`[watcher] wallet ${w.wallet_id} (user ${w.user_id}): DAI quota open — firing participate(${amountWhole} DAI) from ${w.address}`);
 
     try {
       const res = await participate(amountWhole, w);
       retryState.delete(retryKey);
       await recordWatchRun(pool, {
         userId: w.user_id,
+        walletId: w.wallet_id,
         kind: "dai",
         cycleKey: cycle,
         amountWei: w.amount_wei,
@@ -90,12 +91,13 @@ export function startWatcher(pool) {
         txHash: res.hash,
         approveHash: res.approveHash || null,
       }).catch((err) => console.error(`[watcher] could not record run: ${errText(err)}`));
-      console.log(`[watcher] user ${w.user_id}: DAI success ${res.hash}`);
+      console.log(`[watcher] wallet ${w.wallet_id}: DAI success ${res.hash}`);
     } catch (err) {
       const message = errText(err);
       const stage = err instanceof ActionError ? err.stage : "send";
       await recordWatchRun(pool, {
         userId: w.user_id,
+        walletId: w.wallet_id,
         kind: "dai",
         cycleKey: cycle,
         amountWei: w.amount_wei,
@@ -105,24 +107,25 @@ export function startWatcher(pool) {
 
       if (stage === "preflight") {
         // Nothing was broadcast, so it is safe to release the claim.
-        await recordPreflightFailure(retryKey, () => clearWatchCycleClaim(pool, w.user_id, cycle));
+        await recordPreflightFailure(retryKey, () => clearWatchCycleClaim(pool, w.wallet_id, cycle));
       }
-      console.error(`[watcher] user ${w.user_id}: DAI failed (${stage}) — ${message}`);
+      console.error(`[watcher] wallet ${w.wallet_id}: DAI failed (${stage}) — ${message}`);
     }
   }
 
   async function fireLgns(w, cycle, retryKey) {
-    const claimed = await claimLgnsWatchCycle(pool, w.user_id, cycle);
+    const claimed = await claimLgnsWatchCycle(pool, w.wallet_id, cycle);
     if (!claimed) return;
 
     const amountWhole = formatUnits(BigInt(w.lgns_amount), LGNS_DECIMALS);
-    console.log(`[watcher] user ${w.user_id}: LGNS burn budget open — firing burnForPower(${amountWhole} LGNS) from ${w.address}`);
+    console.log(`[watcher] wallet ${w.wallet_id} (user ${w.user_id}): LGNS burn budget open — firing burnForPower(${amountWhole} LGNS) from ${w.address}`);
 
     try {
       const res = await burn("lgns", amountWhole, w);
       retryState.delete(retryKey);
       await recordWatchRun(pool, {
         userId: w.user_id,
+        walletId: w.wallet_id,
         kind: "lgns",
         cycleKey: cycle,
         amountWei: w.lgns_amount,
@@ -130,12 +133,13 @@ export function startWatcher(pool) {
         txHash: res.hash,
         approveHash: res.approveHash || null,
       }).catch((err) => console.error(`[watcher] could not record run: ${errText(err)}`));
-      console.log(`[watcher] user ${w.user_id}: LGNS success ${res.hash}`);
+      console.log(`[watcher] wallet ${w.wallet_id}: LGNS success ${res.hash}`);
     } catch (err) {
       const message = errText(err);
       const stage = err instanceof ActionError ? err.stage : "send";
       await recordWatchRun(pool, {
         userId: w.user_id,
+        walletId: w.wallet_id,
         kind: "lgns",
         cycleKey: cycle,
         amountWei: w.lgns_amount,
@@ -145,9 +149,9 @@ export function startWatcher(pool) {
 
       if (stage === "preflight") {
         // Nothing was broadcast, so it is safe to release the claim.
-        await recordPreflightFailure(retryKey, () => clearLgnsWatchCycleClaim(pool, w.user_id, cycle));
+        await recordPreflightFailure(retryKey, () => clearLgnsWatchCycleClaim(pool, w.wallet_id, cycle));
       }
-      console.error(`[watcher] user ${w.user_id}: LGNS failed (${stage}) — ${message}`);
+      console.error(`[watcher] wallet ${w.wallet_id}: LGNS failed (${stage}) — ${message}`);
     }
   }
 
@@ -180,12 +184,12 @@ export function startWatcher(pool) {
         return !rs || (rs.attempts < MAX_PREFLIGHT_ATTEMPTS && rs.nextAt <= now);
       };
 
-      // Group by account so both watchers for the same wallet run sequentially
-      // (avoids nonce collisions), while different accounts run concurrently.
+      // Group by wallet so both watchers for the same wallet run sequentially
+      // (avoids nonce collisions), while different wallets run concurrently.
       const batches = new Map();
-      const addTask = (userId, task) => {
-        if (!batches.has(userId)) batches.set(userId, []);
-        batches.get(userId).push(task);
+      const addTask = (walletId, task) => {
+        if (!batches.has(walletId)) batches.set(walletId, []);
+        batches.get(walletId).push(task);
       };
 
       if (quotaLeft != null && depositsOpen !== false) {
@@ -198,9 +202,9 @@ export function startWatcher(pool) {
             continue;
           }
           if (amt <= 0n || amt > quotaLeft) continue;
-          const retryKey = `dai:${w.user_id}:${cycle}`;
+          const retryKey = `dai:${w.wallet_id}:${cycle}`;
           if (!retryReady(retryKey)) continue;
-          addTask(w.user_id, { kind: "dai", w, retryKey });
+          addTask(w.wallet_id, { kind: "dai", w, retryKey });
         }
       }
 
@@ -216,9 +220,9 @@ export function startWatcher(pool) {
           if (amt <= 0n) continue;
           const grossPower = (amt * lgnsRate) / 10n ** BigInt(LGNS_DECIMALS);
           if (grossPower <= 0n || grossPower > lgnsBudgetLeft) continue;
-          const retryKey = `lgns:${w.user_id}:${cycle}`;
+          const retryKey = `lgns:${w.wallet_id}:${cycle}`;
           if (!retryReady(retryKey)) continue;
-          addTask(w.user_id, { kind: "lgns", w, retryKey });
+          addTask(w.wallet_id, { kind: "lgns", w, retryKey });
         }
       }
 
@@ -235,7 +239,7 @@ export function startWatcher(pool) {
                 if (task.kind === "dai") await fireDai(task.w, cycle, task.retryKey);
                 else await fireLgns(task.w, cycle, task.retryKey);
               } catch (err) {
-                console.error(`[watcher] user ${task.w.user_id} (${task.kind}): unexpected error — ${errText(err)}`);
+                console.error(`[watcher] wallet ${task.w.wallet_id} (${task.kind}): unexpected error — ${errText(err)}`);
               }
             }
           }

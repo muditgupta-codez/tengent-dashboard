@@ -24,25 +24,43 @@
 
     <div id="wallet-alert" class="alert error hidden" role="alert"></div>
 
-    <section class="card" id="existing-wallet" style="display:none">
+    <section class="card" id="wallets-card" style="display:none">
       <div class="card-head">
         <div>
-          <div class="card-title">A wallet is already linked</div>
-          <div class="card-sub">Each account can hold one wallet.</div>
+          <div class="card-title">Linked wallets</div>
+          <div class="card-sub" id="wallets-sub">Each linked wallet can be used from your dashboard.</div>
         </div>
-        <span class="pill" id="existing-kind">—</span>
+        <span class="pill" id="wallet-count">—</span>
       </div>
-      <div class="wallet-address" id="existing-address">—</div>
-      <div class="card-actions">
-        <a class="btn btn-ghost btn-sm" href="/">Back to dashboard</a>
+      <div class="wallet-list" id="wallets-list"></div>
+    </section>
+
+    <section class="card" id="payment-card" style="display:none">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Add another wallet — 59 DAI</div>
+          <div class="card-sub">Send 59 DAI on Anubis Chain to the address below from one of your linked wallets, then verify the transaction to unlock an additional wallet slot.</div>
+        </div>
       </div>
+      <div class="wallet-address mono" id="pay-address">0x54Ac347c0ec8E53B84Fa1f13B975897373DF65A1</div>
+      <div class="card-actions" style="margin-bottom:14px">
+        <button class="btn btn-ghost btn-sm" id="copy-pay-address" type="button">Copy address</button>
+      </div>
+      <form class="wallet-panel-form" id="payment-form" novalidate>
+        <div class="field">
+          <label for="payment-tx">Payment transaction hash</label>
+          <input class="input mono" id="payment-tx" name="txHash" type="text" autocomplete="off" spellcheck="false" placeholder="0x…" required>
+        </div>
+        <div class="form-error hidden" id="payment-error" role="alert"></div>
+        <button class="btn" type="submit" id="payment-submit">Verify payment</button>
+      </form>
     </section>
 
     <section class="card" id="import-card">
       <div class="card-head">
         <div>
-          <div class="card-title">Link a wallet</div>
-          <div class="card-sub">One wallet per account. Track balances and run automation for this wallet from your dashboard.</div>
+          <div class="card-title" id="import-title">Link a wallet</div>
+          <div class="card-sub" id="import-sub">Track balances and run automation for this wallet from your dashboard.</div>
         </div>
       </div>
 
@@ -90,6 +108,6 @@
       </div>
     </section>
   </div>
-  <script src="/assets/wallet.js?v=20261217-noremove" defer></script>
+  <script src="/assets/wallet.js?v=20261217-wallets" defer></script>
 </body>
 </html>

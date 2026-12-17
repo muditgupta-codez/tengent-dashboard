@@ -849,6 +849,12 @@ input {
   color: #fecaca;
 }
 
+.callout.trust {
+  border-color: rgba(52, 211, 153, 0.25);
+  background: rgba(52, 211, 153, 0.06);
+  color: #a7f3d0;
+}
+
 .wallet-panel-form {
   display: flex;
   flex-direction: column;

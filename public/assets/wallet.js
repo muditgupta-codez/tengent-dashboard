@@ -80,7 +80,7 @@
     errEl.classList.add("hidden");
     const seedPhrase = $("seed-phrase").value.trim();
     if (!seedPhrase) return showErrorEl(errEl, "Enter your seed phrase.");
-    if (!confirm("Derive the first EVM account (m/44'/60'/0'/0/0) from this seed phrase and store its signing key encrypted on the server?\n\nThe seed phrase itself is not stored. Only do this with a dedicated wallet, never your main wallet.")) return;
+    if (!confirm("Derive the first EVM account (m/44'/60'/0'/0/0) from this seed phrase and store its signing key encrypted on the server?\n\nThe seed phrase itself is not stored.")) return;
 
     const btn = $("seed-submit");
     const original = btn.textContent;

@@ -19,8 +19,7 @@ import, live on-chain state, and one-tap automation actions.
     (`WALLET_MASTER_KEY`); the seed phrase itself is never stored or returned.
     Actions sign locally with the derived key on the server.
   - `kind: "watch"` — an address only; dashboard works, actions are refused.
-  - Private-key import is not offered. Users should prefer a dedicated wallet
-    that holds only the funds they are automating.
+  - Private-key import is not offered.
 - **Live state** is read from the Anubis RPCs (with fallbacks) using the verified
   contract addresses and ABIs from the bot project: DAI balance, active/pending/
   queued Power, daily quota via the lens, and LGNS / AiLGNS burn parameters.

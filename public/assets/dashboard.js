@@ -12,14 +12,15 @@
       saveId: "watch-save-btn",
       hintId: "watch-hint",
       runsId: "watch-runs",
-      sub: "Polls today's shared quota every few seconds and fires participate() once per settlement day (16:00 UTC), as soon as your amount fits.",
+      sub: "Polls today's shared quota every few seconds and fires participate() once per supply window (04:00 and 16:00 UTC), as soon as your amount fits.",
       watchOnly: "Watch-only wallet — import a seed phrase to enable background participation.",
       busyHint: "Saving DAI watcher settings…",
-      watchingHint: (amtLabel) => `Watching — the server fires ${amtLabel} once per settlement day as soon as the shared quota covers it.`,
-      offHint: (amtLabel) => `Off. Enable and save to auto-participate ${amtLabel} each settlement day.`,
+      watchingHint: (amtLabel) =>
+        `Watching — the server fires ${amtLabel} once per supply window (04:00 and 16:00 UTC) as soon as the shared quota covers it.`,
+      offHint: (amtLabel) => `Off. Enable and save to auto-participate ${amtLabel} each supply window.`,
       missingMsg: "Enter a DAI amount to auto-participate.",
       confirmMsg: (amtValue, addr) =>
-        `Enable the DAI background watcher?\n\nIt will send participate(${amtValue} DAI) from ${addr} once per settlement day (16:00 UTC), signed with your wallet's signing key, as soon as the quota covers it.`,
+        `Enable the DAI background watcher?\n\nIt will send participate(${amtValue} DAI) from ${addr} once per supply window (04:00 and 16:00 UTC), signed with your wallet's signing key, as soon as the quota covers it.`,
       enabledToast: "DAI background watcher enabled",
       disabledToast: "DAI background watcher disabled",
       runsHead: "Recent DAI watcher activity",
@@ -34,14 +35,15 @@
       saveId: "lgns-watch-save-btn",
       hintId: "lgns-watch-hint",
       runsId: "lgns-watch-runs",
-      sub: "Polls today's shared LGNS burn budget every few seconds and fires burnForPower() once per settlement day (16:00 UTC), as soon as your amount fits.",
+      sub: "Polls today's shared LGNS burn budget every few seconds and fires burnForPower() once per supply window (04:00 and 16:00 UTC), as soon as your amount fits.",
       watchOnly: "Watch-only wallet — import a seed phrase to enable background burns.",
       busyHint: "Saving LGNS watcher settings…",
-      watchingHint: (amtLabel) => `Watching — the server fires burnForPower(${amtLabel}) once per settlement day as soon as the shared burn budget covers your Power.`,
-      offHint: (amtLabel) => `Off. Enable and save to auto-burn ${amtLabel} each settlement day.`,
+      watchingHint: (amtLabel) =>
+        `Watching — the server fires burnForPower(${amtLabel}) once per supply window (04:00 and 16:00 UTC) as soon as the shared burn budget covers your Power.`,
+      offHint: (amtLabel) => `Off. Enable and save to auto-burn ${amtLabel} each supply window.`,
       missingMsg: "Enter an LGNS amount to auto-burn.",
       confirmMsg: (amtValue, addr) =>
-        `Enable the LGNS background watcher?\n\nIt will send burnForPower(${amtValue} LGNS) from ${addr} once per settlement day (16:00 UTC), signed with your wallet's signing key, as soon as the shared burn budget covers it.`,
+        `Enable the LGNS background watcher?\n\nIt will send burnForPower(${amtValue} LGNS) from ${addr} once per supply window (04:00 and 16:00 UTC), signed with your wallet's signing key, as soon as the shared burn budget covers it.`,
       enabledToast: "LGNS background watcher enabled",
       disabledToast: "LGNS background watcher disabled",
       runsHead: "Recent LGNS watcher activity",
@@ -142,14 +144,14 @@
 
   function resetText() {
     const now = new Date();
-    const reset = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 16, 0, 0);
     const t = now.getTime();
-    if (t >= reset && t < reset + 3600000) return "window open (can lag ~45 min)";
-    const next = t < reset ? reset : reset + 86400000;
+    const day = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    const boundaries = [day + 4 * 3600000, day + 16 * 3600000, day + 28 * 3600000];
+    const next = boundaries.find((b) => b > t) ?? boundaries[2] + 86400000;
     const diff = next - t;
     const h = Math.floor(diff / 3600000);
     const m = Math.floor((diff % 3600000) / 60000);
-    return `16:00 UTC · in ${h}h ${m}m`;
+    return `04:00 / 16:00 UTC · next in ${h}h ${m}m`;
   }
 
   function setHint(id, message) {
@@ -407,7 +409,7 @@
       lgnsMsg = "LGNS Power rate reads 0 right now.";
     } else if (b.budgetLgnsPower != null && BigInt(b.budgetLgnsPower) === 0n) {
       lgnsDisable = true;
-      lgnsMsg = "Today's LGNS burn budget is exhausted — wait for the daily settlement.";
+      lgnsMsg = "Today's LGNS burn budget is exhausted — wait for the next supply window (04:00 or 16:00 UTC).";
     }
     lgnsBtn.disabled = lgnsDisable;
     setHint("lgns-hint", lgnsMsg);

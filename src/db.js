@@ -45,9 +45,9 @@ export async function migrate(pool) {
       created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
     );
 
-    -- Per-account background watchers. The *_last_fired_cycle columns are the
-    -- settlement cycle (UTC date shifted by the 16:00 boundary) already claimed,
-    -- so a wallet can fire each watcher at most once per settlement day.
+    -- Per-account background watchers. The *_last_fired_cycle columns hold the
+    -- supply window (12-hour window starting 04:00 or 16:00 UTC) already claimed,
+    -- so a wallet can fire each watcher at most once per supply window.
     CREATE TABLE IF NOT EXISTS watch_settings (
       user_id               BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       enabled               BOOLEAN NOT NULL DEFAULT false,
@@ -201,7 +201,7 @@ export async function listEnabledWatchers(pool) {
   return rows;
 }
 
-/** Atomically claim this settlement cycle for one account's DAI watcher. */
+/** Atomically claim this 04:00/16:00 supply window for one account's DAI watcher. */
 export async function claimWatchCycle(pool, userId, cycleKey) {
   const { rowCount } = await pool.query(
     `UPDATE watch_settings
@@ -222,7 +222,7 @@ export async function clearWatchCycleClaim(pool, userId, cycleKey) {
   );
 }
 
-/** Atomically claim this settlement cycle for one account's LGNS watcher. */
+/** Atomically claim this 04:00/16:00 supply window for one account's LGNS watcher. */
 export async function claimLgnsWatchCycle(pool, userId, cycleKey) {
   const { rowCount } = await pool.query(
     `UPDATE watch_settings

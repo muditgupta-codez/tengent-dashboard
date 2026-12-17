@@ -116,7 +116,7 @@
               <div class="kv-value" id="kv-deposits">—</div>
             </div>
             <div class="kv-item">
-              <div class="kv-label">Next settlement</div>
+              <div class="kv-label">Next supply window</div>
               <div class="kv-value" id="kv-reset">—</div>
             </div>
             <div class="kv-item">
@@ -144,7 +144,7 @@
           <div class="card-head">
             <div>
               <div class="card-title">Background watcher</div>
-              <div class="card-sub" id="watch-sub">Polls today's shared quota every few seconds and fires participate() once per settlement day (16:00 UTC), as soon as your amount fits.</div>
+              <div class="card-sub" id="watch-sub">Polls today's shared quota every few seconds and fires participate() once per supply window (04:00 and 16:00 UTC), as soon as your amount fits.</div>
             </div>
             <span class="pill" id="watch-status-pill">Off</span>
           </div>
@@ -252,6 +252,6 @@
   </div>
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
-  <script src="/assets/dashboard.js?v=20261217-watcher" defer></script>
+  <script src="/assets/dashboard.js?v=20261217-supply" defer></script>
 </body>
 </html>

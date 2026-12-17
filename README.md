@@ -32,14 +32,19 @@ import, live on-chain state, and one-tap automation actions.
   and recent run history.
   - **DAI**: when at least one account enables it, the poller reads the live
     lens daily quota and `depositsOpen`; each account fires `participate(amount)`
-    at most once per settlement cycle (UTC date shifted so the day starts at
-    16:00 UTC), atomically claiming `watch_settings.last_fired_cycle` before
+    at most once per 12-hour supply window (windows start at **04:00 and 16:00
+    UTC**), atomically claiming `watch_settings.last_fired_cycle` before
     sending.
   - **LGNS**: when at least one account enables it, the poller reads
     `lens.burnBudgetRemainingToday()` and `ledger.lgnsPowerRate()` and computes
     gross Power as `(amountRaw * rate) / 10^9`; each account fires
-    `burnForPower(amount)` at most once per settlement cycle, claiming
+    `burnForPower(amount)` at most once per 12-hour supply window, claiming
     `watch_settings.lgns_last_fired_cycle` before sending.
+  - Both DAI quota and LGNS burn budget receive supply twice a day, at 04:00
+    and 16:00 UTC. The cycle key stored in `last_fired_cycle` /
+    `lgns_last_fired_cycle` is the ISO timestamp of the current window's
+    boundary, so an enabled watcher can trigger at both daily supply windows as
+    soon as its configured amount fits the live remaining supply.
   - For both watchers, preflight-only failures release the claim and retry with
     a throttle (no transaction was sent); failures after a send-stage
     transaction keep the claim so nothing is double-sent. Only accounts with a

@@ -14,15 +14,16 @@ import {
  * Per-account background watchers.
  *
  * One poller in this process watches the live shared DAI quota and LGNS burn
- * budget. When either can cover an account's configured amount, it fires the
- * matching action (participate() or burnForPower() for LGNS) with that
- * account's imported signing key. Each account claims each watcher's cycle in
- * Postgres before sending, so every watcher fires at most once per settlement
- * day even if ticks overlap.
+ * budget. Supply for both is injected twice a day, at 04:00 and 16:00 UTC. When
+ * a window can cover an account's configured amount, it fires the matching
+ * action (participate() or burnForPower() for LGNS) with that account's
+ * imported signing key. Each account claims each watcher's 12-hour supply
+ * window in Postgres before sending, so every watcher fires at most once per
+ * supply window even if ticks overlap.
  *
- * Settlement lands inside UTC hour 16 but can lag up to ~45 minutes, so we poll
- * the live lens values rather than timers. Polling only touches the RPC when at
- * least one account has a watcher enabled.
+ * The lens values update on-chain at the window boundary, so we poll the live
+ * readings rather than timers. Polling only touches the RPC when at least one
+ * account has a watcher enabled.
  */
 
 const POLL_MS = Math.max(500, Number(process.env.WATCH_POLL_SECONDS || 2) * 1000);
@@ -31,13 +32,20 @@ const RETRY_DELAY_MS = Math.max(1000, Number(process.env.WATCH_RETRY_DELAY_SECON
 const MAX_PREFLIGHT_ATTEMPTS = Math.max(1, Number(process.env.WATCH_MAX_ATTEMPTS || 15));
 const DAI_DECIMALS = 18;
 const LGNS_DECIMALS = 9;
+const SUPPLY_WINDOW_MS = 12 * 3600 * 1000;
+// Supply windows start at 04:00 and 16:00 UTC. Shifting by 4h puts the 12-hour
+// window boundaries on whole multiples of SUPPLY_WINDOW_MS.
+const SUPPLY_WINDOW_OFFSET_MS = 4 * 3600 * 1000;
 
 /**
- * Settlement cycle key: the UTC date, shifted so the day starts at 16:00 UTC.
- * Anything before 16:00 UTC belongs to the previous cycle's date.
+ * Supply-window key: the most recent 04:00 or 16:00 UTC boundary, as an ISO
+ * timestamp. Accounts may fire once per window, so the watcher can trigger at
+ * both daily supply injections.
  */
 export function currentCycleKey(now = new Date()) {
-  return new Date(now.getTime() - 16 * 3600 * 1000).toISOString().slice(0, 10);
+  const shifted = now.getTime() - SUPPLY_WINDOW_OFFSET_MS;
+  const windowStart = Math.floor(shifted / SUPPLY_WINDOW_MS) * SUPPLY_WINDOW_MS + SUPPLY_WINDOW_OFFSET_MS;
+  return new Date(windowStart).toISOString();
 }
 
 function errText(err) {

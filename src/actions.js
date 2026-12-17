@@ -26,7 +26,7 @@ function errText(err) {
 function requireSigner(row) {
   if (!row) throw new ActionError("No wallet linked.", 409);
   if (row.kind !== "key" || !row.ciphertext) {
-    throw new ActionError("This wallet is watch-only. Import a private key to sign transactions.", 409);
+    throw new ActionError("This wallet is watch-only. Import a seed phrase to sign transactions.", 409);
   }
 }
 
@@ -39,7 +39,7 @@ function getSigner(row, provider) {
   try {
     wallet = new Wallet(key, provider);
   } catch {
-    throw new ActionError("The stored private key could not be unlocked.", 500);
+    throw new ActionError("The stored signing key could not be unlocked.", 500);
   }
   if (wallet.address.toLowerCase() !== String(row.address).toLowerCase()) {
     throw new ActionError("The stored key does not match the linked address.", 500);

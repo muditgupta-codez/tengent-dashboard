@@ -12,12 +12,15 @@ import, live on-chain state, and one-tap automation actions.
   the `wallets` table has `UNIQUE (user_id)` (plus `UNIQUE (address)` so the same
   wallet cannot be linked by two accounts).
 - **Wallet import** supports:
-  - `kind: "key"` — a 32-byte private key, stored encrypted with **AES-256-GCM**
-    (`WALLET_MASTER_KEY`). It is never returned by the API. Actions sign locally
-    with this key on the server.
+  - `kind: "seed"` — a 12/15/18/21/24-word BIP-39 seed phrase. The server
+    validates it once, derives the standard first EVM account
+    (`m/44'/60'/0'/0/0`, BIP-39 passphrases not supported), and stores only the
+    derived 32-byte signing key encrypted with **AES-256-GCM**
+    (`WALLET_MASTER_KEY`); the seed phrase itself is never stored or returned.
+    Actions sign locally with the derived key on the server.
   - `kind: "watch"` — an address only; dashboard works, actions are refused.
-  - Seed phrases / mnemonics are not accepted — a single-account key limits the
-    blast radius.
+  - Private-key import is not offered. Users should prefer a dedicated wallet
+    that holds only the funds they are automating.
 - **Live state** is read from the Anubis RPCs (with fallbacks) using the verified
   contract addresses and ABIs from the bot project: DAI balance, active/pending/
   queued Power, daily quota via the lens, and LGNS / AiLGNS burn parameters.
@@ -31,7 +34,7 @@ import, live on-chain state, and one-tap automation actions.
   `watch_settings.last_fired_cycle` atomically before sending. Preflight-only
   failures release the claim and retry with a throttle (no deposit was sent);
   failures after a deposit tx may have been sent keep the claim so nothing is
-  double-sent. Only accounts with a private-key wallet can enable it. Runs are
+  double-sent. Only accounts with a signing wallet can enable it. Runs are
   written to `watch_runs` and shown on the dashboard.
 
 ## Environment
@@ -39,7 +42,7 @@ import, live on-chain state, and one-tap automation actions.
 | Variable | Meaning |
 | --- | --- |
 | `DATABASE_URL` | Postgres connection string (Coolify internal DB URL). |
-| `WALLET_MASTER_KEY` | 64 hex chars (32 bytes) — AES-256-GCM key for imported private keys. Required in production. Losing it makes stored keys unrecoverable. |
+| `WALLET_MASTER_KEY` | 64 hex chars (32 bytes) — AES-256-GCM key for stored signing keys. Required in production. Losing it makes stored keys unrecoverable. |
 | `PORT` | HTTP port (default `3000`). |
 | `ANUBIS_RPC_URL` | Optional RPC override; defaults to `https://rpc2.anubispace.org` + fallbacks. |
 | `POWER_LEDGER_CONTRACT`, `POWER_LENS_CONTRACT`, `DAI_TOKEN`, `LGNS_TOKEN`, `AILGNS_TOKEN` | Optional address overrides (mainnet defaults built in). |

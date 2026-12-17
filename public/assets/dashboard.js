@@ -141,7 +141,7 @@
 
     let hint = "";
     if (!canWatch) {
-      hint = "Watch-only wallet — import a private key to enable background participation.";
+      hint = "Watch-only wallet — import a seed phrase to enable background participation.";
     } else if (state.watchBusy) {
       hint = "Saving watcher settings…";
     } else if (w.enabled) {
@@ -258,7 +258,7 @@
     const partBtn = $("participate-btn");
     if (!wallet.canSign) {
       partBtn.disabled = true;
-      setHint("participate-hint", "Watch-only wallet — import a private key to sign transactions.");
+      setHint("participate-hint", "Watch-only wallet — import a seed phrase to sign transactions.");
     } else if (n.depositsOpen === false) {
       partBtn.disabled = true;
       setHint("participate-hint", "Deposits are closed on the contract right now.");
@@ -297,7 +297,7 @@
     let lgnsMsg = "";
     if (!wallet.canSign) {
       lgnsDisable = true;
-      lgnsMsg = "Watch-only wallet — import a private key to sign transactions.";
+      lgnsMsg = "Watch-only wallet — import a seed phrase to sign transactions.";
     } else if (stakeOk === false) {
       lgnsDisable = true;
       lgnsMsg = `Burning LGNS requires at least ${amount(b.minimumStake, b.lgnsDecimals, 0)} LGNS staked in the dApp (yours: ${amount(b.stakeOf, b.lgnsDecimals, 0)}).`;
@@ -342,7 +342,7 @@
     let aiMsg = "";
     if (!wallet.canSign) {
       aiDisable = true;
-      aiMsg = "Watch-only wallet — import a private key to sign transactions.";
+      aiMsg = "Watch-only wallet — import a seed phrase to sign transactions.";
     } else if (aiRateZero) {
       aiDisable = true;
       aiMsg = "AiLGNS Power rate is 0 right now — a burn would credit no Power.";
@@ -356,7 +356,7 @@
     // Wallet card
     $("wallet-address").textContent = wallet.address;
     const kindPill = $("wallet-kind");
-    kindPill.textContent = wallet.canSign ? "Signing key" : "Watch-only";
+    kindPill.textContent = wallet.canSign ? "Signing wallet" : "Watch-only";
     kindPill.className = `pill ${wallet.canSign ? "ok" : "warn"}`;
     $("wallet-created").textContent = wallet.createdAt
       ? `Linked ${new Date(wallet.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
@@ -430,7 +430,7 @@
     const ok = await runAction(
       "/api/actions/participate",
       { amount: val },
-      `Send participate(${val} DAI) from ${shortAddr(state.wallet.address)}?\n\nThis is signed with the imported key and spends DAI.`,
+      `Send participate(${val} DAI) from ${shortAddr(state.wallet.address)}?\n\nThis is signed with the wallet's signing key and spends DAI.`,
       $("participate-btn")
     );
     if (ok) input.value = "";
@@ -445,7 +445,7 @@
     const ok = await runAction(
       "/api/actions/burn",
       { kind: "lgns", amount: val },
-      `Burn ${val} LGNS from ${shortAddr(state.wallet.address)} for Power?\n\nThis is signed with the imported key.`,
+      `Burn ${val} LGNS from ${shortAddr(state.wallet.address)} for Power?\n\nThis is signed with the wallet's signing key.`,
       $("lgns-btn")
     );
     if (ok) input.value = "";
@@ -460,7 +460,7 @@
     const ok = await runAction(
       "/api/actions/burn",
       { kind: "ailgns", amount: val },
-      `Burn ${val} AiLGNS from ${shortAddr(state.wallet.address)} for Power?\n\nThis is signed with the imported key.`,
+      `Burn ${val} AiLGNS from ${shortAddr(state.wallet.address)} for Power?\n\nThis is signed with the wallet's signing key.`,
       $("ailgns-btn")
     );
     if (ok) input.value = "";
@@ -483,7 +483,7 @@
     if (enabled && !amountVal) return showAlert("Enter a DAI amount to auto-participate.");
     if (enabled) {
       const ok = confirm(
-        `Enable the background watcher?\n\nIt will send participate(${amountVal} DAI) from ${shortAddr(state.wallet.address)} once per settlement day (16:00 UTC), signed with your imported key, as soon as the quota covers it.`
+        `Enable the background watcher?\n\nIt will send participate(${amountVal} DAI) from ${shortAddr(state.wallet.address)} once per settlement day (16:00 UTC), signed with your wallet's signing key, as soon as the quota covers it.`
       );
       if (!ok) return;
     }
@@ -510,7 +510,7 @@
 
   $("remove-wallet-btn").addEventListener("click", async () => {
     if (state.busy) return;
-    if (!confirm("Remove the linked wallet from this account?\n\nIf a private key was imported, it will be permanently deleted from the database.")) return;
+    if (!confirm("Remove the linked wallet from this account?\n\nThe stored signing key (if any) will be permanently deleted from the database.")) return;
     try {
       await api("/api/wallet", { method: "DELETE" });
       state.wallet = null;

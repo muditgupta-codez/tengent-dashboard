@@ -48,21 +48,21 @@
       </div>
 
       <div class="tabs" role="tablist">
-        <button class="tab active" id="tab-key" type="button" role="tab" aria-selected="true">Private key</button>
+        <button class="tab active" id="tab-seed" type="button" role="tab" aria-selected="true">Seed phrase</button>
         <button class="tab" id="tab-watch" type="button" role="tab" aria-selected="false">Watch-only address</button>
       </div>
 
-      <div id="panel-key">
+      <div id="panel-seed">
         <div class="callout danger">
-          A private key lets this account sign and send transactions automatically on your behalf. Prefer a dedicated wallet that holds only the funds you are automating — never your main wallet. The key is encrypted at rest (AES-256-GCM) and never returned by the API, but the server can still use it while it is stored.
+          A seed phrase lets this account sign and send transactions automatically on your behalf. It is used once to derive the standard first EVM account (m/44'/60'/0'/0/0); only that derived signing key is stored, encrypted at rest (AES-256-GCM) and never returned by the API, though the server can still use it while linked. BIP-39 passphrases are not supported. Prefer a dedicated wallet that holds only the funds you are automating — never your main wallet.
         </div>
-        <form class="wallet-panel-form" id="key-form" novalidate>
+        <form class="wallet-panel-form" id="seed-form" novalidate>
           <div class="field">
-            <label for="private-key">Private key</label>
-            <input class="input mono" id="private-key" name="privateKey" type="password" autocomplete="off" spellcheck="false" placeholder="0x + 64 hex characters" required>
+            <label for="seed-phrase">Seed phrase (12–24 words)</label>
+            <input class="input mono" id="seed-phrase" name="seedPhrase" type="password" autocomplete="off" spellcheck="false" placeholder="12–24 words separated by spaces" required>
           </div>
-          <div class="form-error hidden" id="key-error" role="alert"></div>
-          <button class="btn" type="submit" id="key-submit">Link private key</button>
+          <div class="form-error hidden" id="seed-error" role="alert"></div>
+          <button class="btn" type="submit" id="seed-submit">Link seed phrase</button>
         </form>
       </div>
 

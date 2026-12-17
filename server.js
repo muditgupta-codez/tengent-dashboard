@@ -233,26 +233,31 @@ app.post(
       throw new HttpError(409, "Only one wallet per account is allowed. Remove the current wallet first.");
     }
 
-    const kind = String(req.body?.kind || "").trim();
+    let kind = String(req.body?.kind || "").trim();
     let address, ciphertext = null, iv = null, tag = null;
 
-    if (kind === "key") {
-      let pk = String(req.body?.privateKey || "").trim();
-      if (!pk.startsWith("0x")) pk = `0x${pk}`;
-      if (!/^0x[0-9a-fA-F]{64}$/.test(pk)) {
-        throw new HttpError(400, "Enter a private key as 64 hex characters (with or without 0x).");
+    if (kind === "seed") {
+      const phrase = String(req.body?.seedPhrase ?? "")
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, " ");
+      if (!phrase || phrase.length > 500) {
+        throw new HttpError(400, "Enter a valid BIP-39 seed phrase (12, 15, 18, 21 or 24 words).");
       }
       let w;
       try {
-        w = new Wallet(pk);
+        w = Wallet.fromPhrase(phrase);
       } catch {
-        throw new HttpError(400, "That is not a valid private key.");
+        throw new HttpError(400, "Enter a valid BIP-39 seed phrase (12, 15, 18, 21 or 24 words).");
       }
       address = w.address.toLowerCase();
-      const enc = encryptSecret(pk, getMasterKey(DATA_DIR));
+      const enc = encryptSecret(w.privateKey, getMasterKey(DATA_DIR));
       ciphertext = enc.ciphertext;
       iv = enc.iv;
       tag = enc.tag;
+      // Only the derived signing key is stored (existing schema kind "key");
+      // the seed phrase itself is never persisted.
+      kind = "key";
     } else if (kind === "watch") {
       const raw = String(req.body?.address || "").trim();
       if (!isAddress(raw)) throw new HttpError(400, "Enter a valid EVM wallet address.");
@@ -262,7 +267,7 @@ app.post(
         throw new HttpError(400, "Enter a valid EVM wallet address.");
       }
     } else {
-      throw new HttpError(400, "Choose 'key' to import a private key or 'watch' for a watch-only address.");
+      throw new HttpError(400, "Choose 'seed' to import a seed phrase or 'watch' for a watch-only address.");
     }
 
     let row;
@@ -353,7 +358,7 @@ app.put(
 
     const enabled = Boolean(req.body?.enabled);
     if (enabled && wallet.kind !== "key") {
-      throw new HttpError(409, "This wallet is watch-only. Import a private key to enable the watcher.");
+      throw new HttpError(409, "This wallet is watch-only. Import a seed phrase to enable the watcher.");
     }
 
     const prev = await getWatchSettings(pool, user.id);

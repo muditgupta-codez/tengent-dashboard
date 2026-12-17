@@ -25,21 +25,21 @@
     el.classList.remove("hidden");
   }
 
-  const tabKey = $("tab-key");
+  const tabSeed = $("tab-seed");
   const tabWatch = $("tab-watch");
-  const panelKey = $("panel-key");
+  const panelSeed = $("panel-seed");
   const panelWatch = $("panel-watch");
 
   function selectTab(which) {
-    const key = which === "key";
-    tabKey.classList.toggle("active", key);
-    tabWatch.classList.toggle("active", !key);
-    tabKey.setAttribute("aria-selected", String(key));
-    tabWatch.setAttribute("aria-selected", String(!key));
-    panelKey.classList.toggle("hidden", !key);
-    panelWatch.classList.toggle("hidden", key);
+    const seed = which === "seed";
+    tabSeed.classList.toggle("active", seed);
+    tabWatch.classList.toggle("active", !seed);
+    tabSeed.setAttribute("aria-selected", String(seed));
+    tabWatch.setAttribute("aria-selected", String(!seed));
+    panelSeed.classList.toggle("hidden", !seed);
+    panelWatch.classList.toggle("hidden", seed);
   }
-  tabKey.addEventListener("click", () => selectTab("key"));
+  tabSeed.addEventListener("click", () => selectTab("seed"));
   tabWatch.addEventListener("click", () => selectTab("watch"));
 
   async function loadExisting() {
@@ -53,7 +53,7 @@
       $("existing-wallet").style.display = "";
       $("import-card").classList.add("hidden");
       const kind = $("existing-kind");
-      kind.textContent = me.wallet.canSign ? "Signing key" : "Watch-only";
+      kind.textContent = me.wallet.canSign ? "Signing wallet" : "Watch-only";
       kind.className = `pill ${me.wallet.canSign ? "ok" : "warn"}`;
       $("existing-address").textContent = me.wallet.address;
     } else {
@@ -63,7 +63,7 @@
   }
 
   $("remove-existing").addEventListener("click", async () => {
-    if (!confirm("Remove the linked wallet from this account?\n\nIf a private key was imported, it will be permanently deleted from the database.")) return;
+    if (!confirm("Remove the linked wallet from this account?\n\nThe stored signing key (if any) will be permanently deleted from the database.")) return;
     try {
       await api("/api/wallet", { method: "DELETE" });
       location.reload();
@@ -74,22 +74,22 @@
     }
   });
 
-  $("key-form").addEventListener("submit", async (event) => {
+  $("seed-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const errEl = $("key-error");
+    const errEl = $("seed-error");
     errEl.classList.add("hidden");
-    const privateKey = $("private-key").value.trim();
-    if (!privateKey) return showErrorEl(errEl, "Enter the private key.");
-    if (!confirm("Store this private key encrypted on the server so this account can sign transactions?\n\nOnly do this with a dedicated wallet, never your main wallet.")) return;
+    const seedPhrase = $("seed-phrase").value.trim();
+    if (!seedPhrase) return showErrorEl(errEl, "Enter your seed phrase.");
+    if (!confirm("Derive the first EVM account (m/44'/60'/0'/0/0) from this seed phrase and store its signing key encrypted on the server?\n\nThe seed phrase itself is not stored. Only do this with a dedicated wallet, never your main wallet.")) return;
 
-    const btn = $("key-submit");
+    const btn = $("seed-submit");
     const original = btn.textContent;
     btn.disabled = true;
     btn.textContent = "Linking…";
     try {
       await api("/api/wallet", {
         method: "POST",
-        body: JSON.stringify({ kind: "key", privateKey }),
+        body: JSON.stringify({ kind: "seed", seedPhrase }),
       });
       location.href = "/";
     } catch (err) {

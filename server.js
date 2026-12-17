@@ -30,7 +30,7 @@ const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const PUBLIC_DIR = join(__dirname, "public");
 const DATA_DIR = process.env.DATA_DIR || join(__dirname, "data");
 const PORT = Number(process.env.PORT || 3000);
-const SESSION_COOKIE = "helix_session";
+const SESSION_COOKIE = "tengent_session";
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 
 class HttpError extends Error {
@@ -371,5 +371,5 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`Helix dashboard listening on :${PORT}`);
+  console.log(`tengent dashboard listening on :${PORT}`);
 });

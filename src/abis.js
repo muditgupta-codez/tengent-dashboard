@@ -1,5 +1,5 @@
 /**
- * Deployed ABI subset for AWAKE HELIX on Anubis Chain (6714).
+ * Deployed ABI subset for AWAKE protocol on Anubis Chain (6714).
  * Addresses and ABIs were verified against the live contracts (see the root
  * project's README) — do not replace these with guesses.
  */

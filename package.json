@@ -1,9 +1,9 @@
 {
-  "name": "helix-dashboard",
+  "name": "tengent-dashboard",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Multi-user dashboard for the AWAKE HELIX automation — one wallet per account.",
+  "description": "Multi-user dashboard for the AWAKE protocol automation — one wallet per account.",
   "engines": {
     "node": ">=24"
   },

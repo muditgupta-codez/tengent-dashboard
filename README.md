@@ -1,6 +1,6 @@
-# Helix Dashboard
+# Tengent Dashboard
 
-Multi-user dashboard for AWAKE HELIX on Anubis Chain (6714) — accounts, wallet
+Multi-user dashboard for AWAKE protocol on Anubis Chain (6714) — accounts, wallet
 import, live on-chain state, and one-tap automation actions.
 
 ## Architecture
@@ -40,7 +40,7 @@ import, live on-chain state, and one-tap automation actions.
 
 ```bash
 npm install
-DATABASE_URL=postgres://user:pass@localhost:5432/helix \
+DATABASE_URL=postgres://user:pass@localhost:5432/tengent \
 WALLET_MASTER_KEY=$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))') \
 npm start
 ```

@@ -328,8 +328,8 @@
 
     // Stats
     $("stat-dai").textContent = amount(w.daiBalance, 18, 4);
+    $("stat-lgns").textContent = amount(b.lgnsBalance, b.lgnsDecimals, 4);
     $("stat-active").textContent = amount(w.activePower, 18, 4);
-    $("stat-pending").textContent = amount(w.pendingPower, 18, 4);
     $("stat-queued").textContent = amount(w.queuedPowerOf, 18, 4);
 
     // Wallet balances beside the action controls

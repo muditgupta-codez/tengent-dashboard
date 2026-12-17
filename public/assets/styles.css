@@ -878,13 +878,19 @@ input {
 }
 
 .page-narrow > .card.flush-bottom {
+  padding-bottom: 0;
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
   box-shadow: none;
 }
 
+.page-narrow > .card.flush-bottom .wallet-list {
+  margin-bottom: 0;
+}
+
 .page-narrow > .card.flush-top {
   margin-top: -1px;
+  padding-top: 16px;
   border-top-left-radius: 0;
   border-top-right-radius: 0;
   border-top-color: transparent;

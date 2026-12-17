@@ -89,6 +89,54 @@
           </div>
         </section>
 
+        <section class="card" style="margin-bottom:14px">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Background watcher</div>
+              <div class="card-sub" id="watch-sub">Polls today's shared quota every few seconds and fires participate() once per supply window (04:00 and 16:00 UTC), as soon as your amount fits.</div>
+            </div>
+            <span class="pill" id="watch-status-pill">Off</span>
+          </div>
+          <div class="tabs watch-tabs" role="tablist" aria-label="Watcher type">
+            <button class="tab active" type="button" role="tab" id="watch-tab-dai" aria-selected="true" aria-controls="watch-panel-dai">DAI participation</button>
+            <button class="tab" type="button" role="tab" id="watch-tab-lgns" aria-selected="false" aria-controls="watch-panel-lgns" tabindex="-1">LGNS burn</button>
+          </div>
+
+          <div id="watch-panel-dai" role="tabpanel" aria-labelledby="watch-tab-dai">
+            <div class="watch-controls">
+              <label class="check" for="watch-enabled">
+                <input type="checkbox" id="watch-enabled">
+                <span>Enable automatic participation</span>
+              </label>
+              <div class="watch-amount-wrap">
+                <input class="input" id="watch-amount" inputmode="decimal" placeholder="DAI amount per day, e.g. 0.1" autocomplete="off" aria-label="Watcher DAI amount">
+                <span class="unit">DAI</span>
+              </div>
+              <button class="btn" type="button" id="watch-save-btn">Save</button>
+            </div>
+            <div class="watch-balance">Wallet balance: <strong id="watch-dai-balance">—</strong> DAI</div>
+            <div class="hint hidden" id="watch-hint"></div>
+            <div class="watch-runs" id="watch-runs"></div>
+          </div>
+
+          <div id="watch-panel-lgns" class="hidden" role="tabpanel" aria-labelledby="watch-tab-lgns">
+            <div class="watch-controls">
+              <label class="check" for="lgns-watch-enabled">
+                <input type="checkbox" id="lgns-watch-enabled">
+                <span>Enable automatic LGNS burn</span>
+              </label>
+              <div class="watch-amount-wrap">
+                <input class="input" id="lgns-watch-amount" inputmode="decimal" placeholder="LGNS amount per day, e.g. 500" autocomplete="off" aria-label="Watcher LGNS amount">
+                <span class="unit">LGNS</span>
+              </div>
+              <button class="btn" type="button" id="lgns-watch-save-btn">Save</button>
+            </div>
+            <div class="watch-balance">Wallet balance: <strong id="watch-lgns-balance">—</strong> LGNS</div>
+            <div class="hint hidden" id="lgns-watch-hint"></div>
+            <div class="watch-runs" id="lgns-watch-runs"></div>
+          </div>
+        </section>
+
         <section class="card quota-card">
           <div class="card-head">
             <div>
@@ -177,54 +225,6 @@
             <button class="btn" type="submit" id="participate-btn">Participate</button>
           </form>
           <div class="hint hidden" id="participate-hint"></div>
-        </section>
-
-        <section class="card" style="margin-bottom:14px">
-          <div class="card-head">
-            <div>
-              <div class="card-title">Background watcher</div>
-              <div class="card-sub" id="watch-sub">Polls today's shared quota every few seconds and fires participate() once per supply window (04:00 and 16:00 UTC), as soon as your amount fits.</div>
-            </div>
-            <span class="pill" id="watch-status-pill">Off</span>
-          </div>
-          <div class="tabs watch-tabs" role="tablist" aria-label="Watcher type">
-            <button class="tab active" type="button" role="tab" id="watch-tab-dai" aria-selected="true" aria-controls="watch-panel-dai">DAI participation</button>
-            <button class="tab" type="button" role="tab" id="watch-tab-lgns" aria-selected="false" aria-controls="watch-panel-lgns" tabindex="-1">LGNS burn</button>
-          </div>
-
-          <div id="watch-panel-dai" role="tabpanel" aria-labelledby="watch-tab-dai">
-            <div class="watch-controls">
-              <label class="check" for="watch-enabled">
-                <input type="checkbox" id="watch-enabled">
-                <span>Enable automatic participation</span>
-              </label>
-              <div class="watch-amount-wrap">
-                <input class="input" id="watch-amount" inputmode="decimal" placeholder="DAI amount per day, e.g. 0.1" autocomplete="off" aria-label="Watcher DAI amount">
-                <span class="unit">DAI</span>
-              </div>
-              <button class="btn" type="button" id="watch-save-btn">Save</button>
-            </div>
-            <div class="watch-balance">Wallet balance: <strong id="watch-dai-balance">—</strong> DAI</div>
-            <div class="hint hidden" id="watch-hint"></div>
-            <div class="watch-runs" id="watch-runs"></div>
-          </div>
-
-          <div id="watch-panel-lgns" class="hidden" role="tabpanel" aria-labelledby="watch-tab-lgns">
-            <div class="watch-controls">
-              <label class="check" for="lgns-watch-enabled">
-                <input type="checkbox" id="lgns-watch-enabled">
-                <span>Enable automatic LGNS burn</span>
-              </label>
-              <div class="watch-amount-wrap">
-                <input class="input" id="lgns-watch-amount" inputmode="decimal" placeholder="LGNS amount per day, e.g. 500" autocomplete="off" aria-label="Watcher LGNS amount">
-                <span class="unit">LGNS</span>
-              </div>
-              <button class="btn" type="button" id="lgns-watch-save-btn">Save</button>
-            </div>
-            <div class="watch-balance">Wallet balance: <strong id="watch-lgns-balance">—</strong> LGNS</div>
-            <div class="hint hidden" id="lgns-watch-hint"></div>
-            <div class="watch-runs" id="lgns-watch-runs"></div>
-          </div>
         </section>
 
         <section class="grid-2">

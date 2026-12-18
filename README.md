@@ -40,23 +40,34 @@ import, live on-chain state, and one-tap automation actions.
     at most once per 12-hour supply window (windows start at **04:00 and 16:00
     UTC**), atomically claiming `watch_settings.last_fired_cycle` before
     sending.
-  - **LGNS**: when at least one account enables it, the poller reads
-    `lens.burnBudgetRemainingToday()` and `ledger.lgnsPowerRate()` and computes
-    gross Power as `(amountRaw * rate) / 10^9`; each account fires
-    `burnForPower(amount)` at most once per 12-hour supply window, claiming
-    `watch_settings.lgns_last_fired_cycle` before sending.
-  - Both DAI quota and LGNS burn budget receive supply twice a day, at 04:00
-    and 16:00 UTC. The cycle key stored in `last_fired_cycle` /
-    `lgns_last_fired_cycle` is the ISO timestamp of the current window's
-    boundary, so an enabled watcher can trigger at both daily supply windows as
-    soon as its configured amount fits the live remaining supply.
-  - For both watchers, preflight-only failures release the claim and retry with
-    a throttle (no transaction was sent); failures after a send-stage
-    transaction keep the claim so nothing is double-sent. Only accounts with a
-    signing wallet can enable them. Runs are written to `watch_runs` with
+  - **LGNS**: the `LgnsBurnGate` opens at **03:59 UTC daily**
+    (`EpochClock.dayStart() + 43,140s`, where day boundaries are at 16:00 UTC),
+    and its 200,000 LGNS daily cap is consumed within the first block or two.
+    The lens `burnBudgetRemainingToday()` reads 0 at that opening, so the
+    watcher does not use it as a trigger. Instead, once per gate cycle it
+    preflights, approves if needed, and pre-signs `burnForPower(amount)` ahead
+    of the opening, then polls block timestamps and broadcasts as soon as the
+    03:58:59 UTC block is observed so the transaction lands in the 03:59:00 UTC
+    block. Each account claims `watch_settings.lgns_last_fired_cycle` before
+    preparing. The LGNS cycle key is the preceding 16:00 UTC EpochClock day
+    boundary, so each account fires at most once per daily gate opening (not
+    again at 04:00 UTC).
+  - DAI quota still receives supply twice a day, at 04:00 and 16:00 UTC. The
+    DAI cycle key stored in `last_fired_cycle` is the ISO timestamp of the
+    current 04:00/16:00 boundary, so an enabled DAI watcher can trigger at both
+    daily supply windows as soon as its configured amount fits the live
+    remaining supply.
+  - For both watchers, preflight-only failures release the claim (no burn tx
+    was broadcast); failures after a send-stage transaction keep the claim so
+    nothing is double-sent. For LGNS, the pre-signed burn stays in memory until
+    the 03:59 UTC broadcast, and its daily claim is released if preparation
+    fails or the broadcast window is missed. Only accounts with a signing wallet
+    can enable them. Runs are written to `watch_runs` with
     `kind = 'dai' | 'lgns'` and shown in the matching tab.
   - Both watchers for the same wallet run sequentially to avoid nonce
-    collisions; different wallets run concurrently.
+    collisions; different wallets run concurrently. While an LGNS burn is
+    being prepared/pre-signed or awaiting its 03:59 UTC broadcast, DAI ticks
+    skip that wallet so they cannot consume its nonce.
 
 ## Environment
 
@@ -74,6 +85,11 @@ import, live on-chain state, and one-tap automation actions.
 | `WATCH_CONCURRENCY` | Accounts fired in parallel per tick (default `4`). |
 | `WATCH_RETRY_DELAY_SECONDS` | Delay after a preflight-only failure before retrying (default `20`). |
 | `WATCH_MAX_ATTEMPTS` | Max preflight attempts per account per cycle (default `15`). |
+| `LGNS_GATE_PREPARE_LEAD_SECONDS` | How early before 03:59 UTC to preflight/pre-sign LGNS burns (default `30`). |
+| `LGNS_GATE_FAST_POLL_LEAD_SECONDS` | How early before 03:59 UTC to start polling block timestamps (default `4`). |
+| `LGNS_GATE_FAST_POLL_MS` | Block timestamp poll interval around the LGNS gate opening (default `100`). |
+| `LGNS_GATE_GAS_LIMIT` | Explicit gas limit for the pre-signed LGNS burn (default `400000`; required so signing does not simulate the still-closed gate). |
+| `LGNS_GATE_GAS_PRICE_GWEI` | Optional fixed gas price for the pre-signed LGNS burn; defaults to the live network gas price. Note: observed successful burns at the 03:59 UTC opening paid 200,000–790,000 gwei in a full block. |
 
 ## Run locally
 
